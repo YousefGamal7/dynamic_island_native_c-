@@ -16,60 +16,82 @@ if (-not (Test-Path $DestJpg)) {
     exit 1
 }
 
-Add-Type -AssemblyName System.Drawing
-$srcBytes = [System.IO.File]::ReadAllBytes($DestJpg)
-$srcStream = New-Object System.IO.MemoryStream(,$srcBytes)
-$srcImg = [System.Drawing.Image]::FromStream($srcStream)
-try {
-    $sizes = @(16, 32, 48, 256)
-    $pngList = New-Object System.Collections.Generic.List[byte[]]
+if (-not ("IconBuilder" -as [type])) {
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
 
-    foreach ($sz in $sizes) {
-        $bmp = New-Object System.Drawing.Bitmap($sz, $sz)
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
-        $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-        $g.DrawImage($srcImg, 0, 0, $sz, $sz)
-        $g.Dispose()
+public static class IconBuilder
+{
+    public static int Build(string srcPath, string dstIcoPath)
+    {
+        int[] sizes = new[] { 16, 32, 48, 256 };
+        var images = new List<byte[]>();
 
-        $ms = New-Object System.IO.MemoryStream
-        $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-        $bmp.Dispose()
-        $pngList.Add($ms.ToArray())
-        $ms.Dispose()
+        byte[] raw = File.ReadAllBytes(srcPath);
+        using (var srcMs = new MemoryStream(raw))
+        using (var srcImg = Image.FromStream(srcMs))
+        {
+            foreach (int sz in sizes)
+            {
+                using (var bmp = new Bitmap(sz, sz, PixelFormat.Format32bppArgb))
+                {
+                    using (var g = Graphics.FromImage(bmp))
+                    {
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.SmoothingMode = SmoothingMode.HighQuality;
+                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        g.DrawImage(srcImg, 0, 0, sz, sz);
+                    }
+                    using (var pngMs = new MemoryStream())
+                    {
+                        bmp.Save(pngMs, ImageFormat.Png);
+                        images.Add(pngMs.ToArray());
+                    }
+                }
+            }
+        }
+
+        using (var outMs = new MemoryStream())
+        using (var bw = new BinaryWriter(outMs))
+        {
+            bw.Write((ushort)0);              // Reserved
+            bw.Write((ushort)1);              // Type = ICO
+            bw.Write((ushort)sizes.Length);   // Image count
+
+            int offset = 6 + (16 * sizes.Length);
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                byte dim = sizes[i] == 256 ? (byte)0 : (byte)sizes[i];
+                bw.Write(dim);                // Width
+                bw.Write(dim);                // Height
+                bw.Write((byte)0);            // ColorCount
+                bw.Write((byte)0);            // Reserved
+                bw.Write((ushort)1);          // Planes
+                bw.Write((ushort)32);         // BitCount
+                bw.Write((uint)images[i].Length);
+                bw.Write((uint)offset);
+                offset += images[i].Length;
+            }
+
+            foreach (var imgBytes in images)
+            {
+                bw.Write(imgBytes, 0, imgBytes.Length);
+            }
+
+            bw.Flush();
+            byte[] finalBytes = outMs.ToArray();
+            File.WriteAllBytes(dstIcoPath, finalBytes);
+            return finalBytes.Length;
+        }
     }
-
-    $outMs = New-Object System.IO.MemoryStream
-    $bw = New-Object System.IO.BinaryWriter($outMs)
-    $bw.Write([UInt16]0)
-    $bw.Write([UInt16]1)
-    $bw.Write([UInt16]$sizes.Count)
-
-    $offset = 6 + (16 * $sizes.Count)
-    for ($i = 0; $i -lt $sizes.Count; $i++) {
-        $sz = $sizes[$i]
-        $bytes = $pngList[$i]
-        $bw.Write([byte](if ($sz -eq 256) { 0 } else { $sz }))
-        $bw.Write([byte](if ($sz -eq 256) { 0 } else { $sz }))
-        $bw.Write([byte]0)
-        $bw.Write([byte]0)
-        $bw.Write([UInt16]1)
-        $bw.Write([UInt16]32)
-        $bw.Write([UInt32]$bytes.Length)
-        $bw.Write([UInt32]$offset)
-        $offset += $bytes.Length
-    }
-    foreach ($bytes in $pngList) {
-        $bw.Write($bytes)
-    }
-    $bw.Flush()
-    [System.IO.File]::WriteAllBytes($DestIco, $outMs.ToArray())
-    $bw.Dispose()
-    $outMs.Dispose()
-    Write-Host "Generated multi-size Windows icon: $DestIco" -ForegroundColor Green
 }
-finally {
-    $srcImg.Dispose()
-    $srcStream.Dispose()
+"@
 }
+
+$sizeBytes = [IconBuilder]::Build($DestJpg, $DestIco)
+Write-Host "Generated valid multi-size Windows icon: $DestIco ($sizeBytes bytes)" -ForegroundColor Green

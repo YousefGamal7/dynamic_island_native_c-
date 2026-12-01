@@ -10,7 +10,7 @@ Write-Host "1/4 Generating app_icon.ico from Obsidian Vinyl Notch logo..." -Fore
 & "$PSScriptRoot\make_icon.ps1"
 
 Write-Host "2/4 Stopping running DynamicIsland.exe (if any)..." -ForegroundColor Cyan
-taskkill /F /IM DynamicIsland.exe 2>$null | Out-Null
+Get-Process -Name "DynamicIsland" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 Write-Host "3/4 Publishing Release win-x64 build..." -ForegroundColor Cyan
 $scFlag = if ($SelfContained) { "true" } else { "false" }
