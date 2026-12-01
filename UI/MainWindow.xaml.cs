@@ -1,0 +1,1235 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using DynamicIslandNative.Config;
+using DynamicIslandNative.Models;
+using DynamicIslandNative.Native;
+using DynamicIslandNative.Services;
+using Application = System.Windows.Application;
+using Brushes = System.Windows.Media.Brushes;
+using Button = System.Windows.Controls.Button;
+using Color = System.Windows.Media.Color;
+using FlowDirection = System.Windows.FlowDirection;
+using MediaState = DynamicIslandNative.Models.MediaState;
+using Size = System.Windows.Size;
+
+namespace DynamicIslandNative.UI;
+
+public partial class MainWindow : Window
+{
+    private readonly SmtcMediaService _mediaService;
+    private readonly SystemAudioService _audioService;
+    private readonly SystemWifiService _wifiService;
+    private readonly SystemTelemetryService _telemetryService;
+    private readonly TimerStopwatchService _timerService;
+    private readonly AgentService _agentService;
+    private readonly IpcNotificationServer _ipcServer;
+    private readonly WhatsAppNotificationService _whatsAppService;
+    private readonly LyricsService _lyricsService;
+
+    private IntPtr _hwnd;
+    private IslandState _currentState = IslandState.Compact;
+    private IslandState _stateBeforeAlert = IslandState.Compact;
+    private IslandNotificationEvent? _activeAlert;
+    private bool _isVolumeHudActive;
+    private bool _isMoveMode;
+    private bool _updatingSliders;
+    private bool _isDraggingMasterVol;
+    private double _wavePhase;
+
+    private readonly DispatcherTimer _clockTimer;
+    private readonly DispatcherTimer _waveTimer;
+    private readonly DispatcherTimer _hitTestTimer;
+    private readonly DispatcherTimer _memoryTrimTimer;
+    private readonly DispatcherTimer _lyricsSyncTimer;
+    private DispatcherTimer? _alertDismissTimer;
+    private DispatcherTimer? _volumeHudTimer;
+    private DispatcherTimer? _mediaInfoHideTimer;
+    private bool _isMediaPillHovered;
+    private bool _showingMiniInfo = true;
+    private bool _lastSkipWasPrevious;
+    private string _lastDisplayedTrackKey = string.Empty;
+    private int _lastLyricLineIndex = -1;
+    private double _basePosSeconds;
+    private DateTime _basePosTimestamp = DateTime.UtcNow;
+
+    private const int HOTKEY_EXIT_ID = 9001;
+
+    public MainWindow(
+        SmtcMediaService mediaService,
+        SystemAudioService audioService,
+        SystemWifiService wifiService,
+        SystemTelemetryService telemetryService,
+        TimerStopwatchService timerService,
+        AgentService agentService,
+        IpcNotificationServer ipcServer,
+        WhatsAppNotificationService whatsAppService,
+        LyricsService lyricsService)
+    {
+        _mediaService = mediaService;
+        _audioService = audioService;
+        _wifiService = wifiService;
+        _telemetryService = telemetryService;
+        _timerService = timerService;
+        _agentService = agentService;
+        _ipcServer = ipcServer;
+        _whatsAppService = whatsAppService;
+        _lyricsService = lyricsService;
+
+        _updatingSliders = true;
+        InitializeComponent();
+        _updatingSliders = false;
+
+        Loaded += OnLoaded;
+        Closing += OnClosing;
+
+        // Wire event-driven services (use BeginInvoke so COM/WinRT threads never deadlock the UI thread)
+        _mediaService.StateChanged += m => Dispatcher.BeginInvoke(() => OnMediaChanged(m));
+        _audioService.StateChanged += () => Dispatcher.BeginInvoke(RefreshAudioUi);
+        _audioService.DevicesChanged += () => Dispatcher.BeginInvoke(RebuildSoundDeckLists);
+        _audioService.HardwareVolumeChanged += (vol, muted) => Dispatcher.BeginInvoke(() => ShowVolumeHud(vol, muted));
+        _wifiService.StateChanged += () => Dispatcher.BeginInvoke(RefreshWifiUi);
+        _telemetryService.StateChanged += () => Dispatcher.BeginInvoke(RefreshTelemetryUi);
+        _timerService.StateChanged += () => Dispatcher.BeginInvoke(RefreshTimerUi);
+        _agentService.StateChanged += () => Dispatcher.BeginInvoke(RefreshAgentUi);
+        _ipcServer.NotificationReceived += evt => Dispatcher.BeginInvoke(() => OnNotificationReceived(evt));
+        _whatsAppService.StateChanged += () => Dispatcher.BeginInvoke(RefreshWhatsAppSettingsUi);
+        _lyricsService.LyricsLoaded += lyrics => Dispatcher.BeginInvoke(() => OnLyricsLoaded(lyrics));
+        ThemePackageService.Instance.ThemeChanged += () => Dispatcher.BeginInvoke(ApplyActiveTheme);
+        PerformanceController.Instance.ModeChanged += () => Dispatcher.BeginInvoke(ApplyPerformanceMode);
+
+        // Lightweight synced lyrics ticker (ONLY runs while playing & synced lyrics exist)
+        _lyricsSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        _lyricsSyncTimer.Tick += (_, _) => UpdateActiveLyricLine();
+
+        // 1-second clock updater
+        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _clockTimer.Tick += (_, _) => UpdateCompactPillText();
+        _clockTimer.Start();
+
+        // Waveform animation timer (ONLY runs when MediaCompact is visible and playing -> 0% CPU when idle!)
+        _waveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        _waveTimer.Tick += (_, _) => AnimateWaveBars();
+
+        // Adaptive DPI-aware cursor hit-test for zero-trap click-through
+        _hitTestTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(PerformanceController.Instance.CursorIdleIntervalMs) };
+        _hitTestTimer.Tick += (_, _) => UpdateClickThrough();
+
+        // Periodic working set trim when collapsed
+        _memoryTrimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(90) };
+        _memoryTrimTimer.Tick += (_, _) =>
+        {
+            if (_currentState == IslandState.Compact)
+                Win32Interop.TrimWorkingSet();
+        };
+        _memoryTrimTimer.Start();
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        _hwnd = new WindowInteropHelper(this).Handle;
+        Win32Interop.ConfigureOverlayWindow(_hwnd);
+        ResetToTopCenter();
+
+        Win32Interop.RegisterHotKey(_hwnd, HOTKEY_EXIT_ID, Win32Interop.MOD_CONTROL | Win32Interop.MOD_SHIFT, Win32Interop.VK_Q);
+        HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
+
+        ApplyActiveTheme();
+        ApplyPerformanceMode();
+        RefreshAudioUi();
+        RefreshWifiUi();
+        RefreshTelemetryUi();
+        RefreshTimerUi();
+        RefreshAgentUi();
+        RefreshWhatsAppSettingsUi();
+        UpdateCompactPillText();
+
+        TransitionToState(DetermineCollapsedState(), animate: false);
+        _hitTestTimer.Start();
+        Win32Interop.TrimWorkingSet();
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == Win32Interop.WM_HOTKEY && wParam.ToInt32() == HOTKEY_EXIT_ID)
+        {
+            handled = true;
+            Application.Current.Shutdown();
+        }
+        return IntPtr.Zero;
+    }
+
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        _clockTimer.Stop();
+        _waveTimer.Stop();
+        _hitTestTimer.Stop();
+        _memoryTrimTimer.Stop();
+        _lyricsSyncTimer.Stop();
+        Win32Interop.SetGlobalOutsideClickHook(false, IntPtr.Zero, null);
+        if (_hwnd != IntPtr.Zero) Win32Interop.UnregisterHotKey(_hwnd, HOTKEY_EXIT_ID);
+    }
+
+    public void ResetToTopCenter()
+    {
+        double screenW = SystemParameters.PrimaryScreenWidth;
+        Left = (screenW - Width) / 2.0;
+        Top = 0;
+        _isMoveMode = false;
+        MoveModeBtn.BorderBrush = new SolidColorBrush(Color.FromRgb(0x26, 0x2B, 0x33));
+        Win32Interop.BringToTop(_hwnd);
+    }
+
+    public void ToggleExpandOrCollapse()
+    {
+        if (_currentState == IslandState.Expanded) CollapseDeck();
+        else ExpandDeck();
+    }
+
+    private IslandState DetermineCollapsedState()
+    {
+        if (_telemetryService.IsGameModeActive || _timerService.IsTimerRunning || _timerService.IsStopwatchRunning)
+            return IslandState.Compact;
+        return _mediaService.IsMediaActive ? IslandState.MediaCompact : IslandState.Compact;
+    }
+
+    private void TransitionToState(IslandState nextState, bool animate = true)
+    {
+        _currentState = nextState;
+
+        bool showVolume = _isVolumeHudActive && nextState != IslandState.Expanded && nextState != IslandState.Alert;
+
+        CompactView.Visibility = (!showVolume && nextState == IslandState.Compact) ? Visibility.Visible : Visibility.Collapsed;
+        MediaCompactView.Visibility = (!showVolume && nextState == IslandState.MediaCompact) ? Visibility.Visible : Visibility.Collapsed;
+        VolumeHudView.Visibility = showVolume ? Visibility.Visible : Visibility.Collapsed;
+        AlertView.Visibility = nextState == IslandState.Alert ? Visibility.Visible : Visibility.Collapsed;
+        ExpandedView.Visibility = nextState == IslandState.Expanded ? Visibility.Visible : Visibility.Collapsed;
+
+        if (MediaCompactView.Visibility == Visibility.Visible)
+        {
+            if (_mediaService.State.IsPlaying && PerformanceController.Instance.Mode != PerformanceMode.Potato)
+            {
+                SetWaveBarsPlaying();
+                if (!_waveTimer.IsEnabled) _waveTimer.Start();
+            }
+            else
+            {
+                if (_waveTimer.IsEnabled) _waveTimer.Stop();
+                if (!_mediaService.State.IsPlaying)
+                    SetWaveBarsPausedDots();
+                else
+                    SetWaveBarsPlaying();
+            }
+        }
+        else
+        {
+            if (_waveTimer.IsEnabled) _waveTimer.Stop();
+        }
+
+        var theme = ThemePackageService.Instance.ActiveTheme.IslandConfig;
+        Size target = showVolume
+            ? new Size(IslandConstants.VolumeHudSize.Width, theme.IdleHeight)
+            : nextState switch
+            {
+                IslandState.Compact => new Size(IslandConstants.CompactSize.Width, theme.IdleHeight),
+                IslandState.MediaCompact => new Size(IslandConstants.MediaCompactSize.Width, Math.Max(42, theme.IdleHeight)),
+                IslandState.Alert => IslandConstants.AlertSize,
+                IslandState.Expanded => new Size(IslandConstants.ExpandedSize.Width, theme.ExpandedHeight),
+                _ => IslandConstants.CompactSize
+            };
+
+        double targetRadius = nextState == IslandState.Expanded ? 24 : target.Height / 2.0;
+
+        if (!animate)
+        {
+            IslandCapsule.Width = target.Width;
+            IslandCapsule.Height = target.Height;
+            IslandCapsule.CornerRadius = new CornerRadius(targetRadius);
+        }
+        else
+        {
+            var dur = TimeSpan.FromMilliseconds(PerformanceController.Instance.AnimationDurationMs);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+            IslandCapsule.BeginAnimation(WidthProperty, new DoubleAnimation(target.Width, dur) { EasingFunction = ease });
+            IslandCapsule.BeginAnimation(HeightProperty, new DoubleAnimation(target.Height, dur) { EasingFunction = ease });
+            IslandCapsule.CornerRadius = new CornerRadius(targetRadius);
+        }
+
+        if (nextState == IslandState.Expanded)
+        {
+            Win32Interop.SetClickThrough(_hwnd, false);
+            Win32Interop.SetGlobalOutsideClickHook(true, _hwnd, () => Dispatcher.BeginInvoke(CollapseDeck));
+        }
+        else
+        {
+            Win32Interop.SetGlobalOutsideClickHook(false, IntPtr.Zero, null);
+        }
+    }
+
+    private void ExpandDeck()
+    {
+        _alertDismissTimer?.Stop();
+        _isVolumeHudActive = false;
+        ShowDeckTab(0);
+        TransitionToState(IslandState.Expanded);
+        Activate();
+    }
+
+    private void CollapseDeck()
+    {
+        _audioService.StopMicMonitoring();
+        TransitionToState(DetermineCollapsedState());
+    }
+
+    private void UpdateClickThrough()
+    {
+        if (_hwnd == IntPtr.Zero) return;
+        if (_currentState == IslandState.Expanded || _isMoveMode)
+        {
+            Win32Interop.SetClickThrough(_hwnd, false);
+            return;
+        }
+
+        if (!Win32Interop.GetCursorPos(out var pt)) return;
+        if (!Win32Interop.GetWindowRect(_hwnd, out var winRect)) return;
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        double scaleX = dpi.DpiScaleX;
+        double scaleY = dpi.DpiScaleY;
+
+        double capsuleW = IslandCapsule.ActualWidth > 0 ? IslandCapsule.ActualWidth : IslandCapsule.Width;
+        double capsuleH = IslandCapsule.ActualHeight > 0 ? IslandCapsule.ActualHeight : IslandCapsule.Height;
+        double leftLogical = (Width - capsuleW) / 2.0;
+        double topLogical = IslandConstants.TopOffset;
+
+        double hitL = winRect.Left + (leftLogical - 6) * scaleX;
+        double hitT = winRect.Top + (topLogical - 6) * scaleY;
+        double hitR = winRect.Left + (leftLogical + capsuleW + 6) * scaleX;
+        double hitB = winRect.Top + (topLogical + capsuleH + 6) * scaleY;
+
+        bool inside = pt.X >= hitL && pt.X <= hitR && pt.Y >= hitT && pt.Y <= hitB;
+        Win32Interop.SetClickThrough(_hwnd, !inside);
+
+        bool nearTop = pt.Y <= winRect.Top + 160 * scaleY;
+        int nextMs = nearTop
+            ? PerformanceController.Instance.CursorActiveIntervalMs
+            : PerformanceController.Instance.CursorIdleIntervalMs;
+        if ((int)_hitTestTimer.Interval.TotalMilliseconds != nextMs)
+            _hitTestTimer.Interval = TimeSpan.FromMilliseconds(nextMs);
+    }
+
+    private void SetWaveBarsPausedDots()
+    {
+        WaveBar1.Height = 3;
+        WaveBar2.Height = 3;
+        WaveBar3.Height = 3;
+        WaveBar4.Height = 3;
+        WaveBar1.Opacity = 0.55;
+        WaveBar2.Opacity = 0.55;
+        WaveBar3.Opacity = 0.55;
+        WaveBar4.Opacity = 0.55;
+    }
+
+    private void SetWaveBarsPlaying()
+    {
+        WaveBar1.Opacity = 1.0;
+        WaveBar2.Opacity = 1.0;
+        WaveBar3.Opacity = 1.0;
+        WaveBar4.Opacity = 1.0;
+        if (PerformanceController.Instance.Mode == PerformanceMode.Potato)
+        {
+            WaveBar1.Height = 9;
+            WaveBar2.Height = 14;
+            WaveBar3.Height = 11;
+            WaveBar4.Height = 7;
+        }
+    }
+
+    private void AnimateWaveBars()
+    {
+        _wavePhase += 0.35;
+        WaveBar1.Height = 5 + 11 * Math.Abs(Math.Sin(_wavePhase));
+        WaveBar2.Height = 5 + 11 * Math.Abs(Math.Sin(_wavePhase + 0.9));
+        WaveBar3.Height = 5 + 11 * Math.Abs(Math.Sin(_wavePhase + 1.8));
+        WaveBar4.Height = 5 + 11 * Math.Abs(Math.Sin(_wavePhase + 2.7));
+    }
+
+    // --- UI Refresh Handlers ---
+
+    private void UpdateCompactPillText()
+    {
+        var t = _telemetryService.Telemetry;
+        if (_telemetryService.IsGameModeActive)
+        {
+            // Substate 4: Game Mode Telemetry (No Idle Bar)
+            IdleCenterBar.Visibility = Visibility.Collapsed;
+            CompactLeftBadge.Visibility = Visibility.Collapsed;
+            CompactGameStrip.Visibility = Visibility.Visible;
+            CompactGameFps.Text = $"{t.Fps} FPS";
+            CompactGameDetail.Text = $"CPU {t.CpuTemp}°C · GPU {t.GpuTemp}°C";
+        }
+        else if (_timerService.IsTimerRunning || _timerService.IsStopwatchRunning)
+        {
+            // Substate 2: Timer / Stopwatch Running (Amber bar + Left badge)
+            var amber = Color.FromRgb(0xFF, 0x9F, 0x0A);
+            CompactGameStrip.Visibility = Visibility.Collapsed;
+            IdleCenterBar.Visibility = Visibility.Visible;
+            IdleCenterBar.Width = 38;
+            IdleCenterBar.Background = new SolidColorBrush(amber);
+            CompactLeftBadge.Visibility = Visibility.Visible;
+            CompactBadgeCircle.Background = new SolidColorBrush(Color.FromArgb(51, amber.R, amber.G, amber.B));
+            CompactBadgeIcon.Data = (Geometry)FindResource("IconTimer");
+            CompactBadgeIcon.Fill = new SolidColorBrush(amber);
+            CompactBadgeText.Text = _timerService.IsTimerRunning ? _timerService.Timer.TimeStr : _timerService.Stopwatch.MainStr;
+            CompactBadgeText.Foreground = new SolidColorBrush(amber);
+        }
+        else if (t.MicActive || t.CamActive)
+        {
+            // Substate 3: Privacy Indicator Active (Mic/Cam)
+            var sensorColor = t.CamActive ? Color.FromRgb(0x4A, 0xDE, 0x80) : Color.FromRgb(0xFF, 0x9F, 0x0A);
+            CompactGameStrip.Visibility = Visibility.Collapsed;
+            IdleCenterBar.Visibility = Visibility.Visible;
+            IdleCenterBar.Width = 38;
+            IdleCenterBar.Background = new SolidColorBrush(sensorColor);
+            CompactLeftBadge.Visibility = Visibility.Visible;
+            CompactBadgeCircle.Background = new SolidColorBrush(Color.FromArgb(51, sensorColor.R, sensorColor.G, sensorColor.B));
+            CompactBadgeIcon.Data = (Geometry)FindResource(t.CamActive ? "IconCamera" : "IconVolumeHigh");
+            CompactBadgeIcon.Fill = new SolidColorBrush(sensorColor);
+            CompactBadgeText.Text = t.CamActive ? "CAM" : "MIC";
+            CompactBadgeText.Foreground = new SolidColorBrush(sensorColor);
+        }
+        else
+        {
+            // Substate 0: Pure Idle Pill — Minimalist centered bar ONLY!
+            CompactGameStrip.Visibility = Visibility.Collapsed;
+            CompactLeftBadge.Visibility = Visibility.Collapsed;
+            IdleCenterBar.Visibility = Visibility.Visible;
+            IdleCenterBar.Width = 46;
+            IdleCenterBar.Background = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB));
+        }
+    }
+
+    private void ShowMediaPillInfoTemporarily()
+    {
+        _mediaInfoHideTimer?.Stop();
+        _showingMiniInfo = true;
+        MediaInfoPanel.BeginAnimation(OpacityProperty, null);
+        MediaIdleBar.BeginAnimation(OpacityProperty, null);
+        MediaLyricText.BeginAnimation(OpacityProperty, null);
+        MediaInfoPanel.Opacity = 1.0;
+        MediaIdleBar.Opacity = 0.0;
+        MediaLyricText.Opacity = 0.0;
+
+        if (_isMediaPillHovered) return;
+
+        _mediaInfoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _mediaInfoHideTimer.Tick += (_, _) =>
+        {
+            _mediaInfoHideTimer?.Stop();
+            if (!_isMediaPillHovered)
+            {
+                _showingMiniInfo = false;
+                var dur = TimeSpan.FromMilliseconds(350);
+                MediaInfoPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur));
+                bool hasLyricLine = _telemetryService.Telemetry.ShowMiniPillLyrics &&
+                                    _lyricsService.CurrentLyrics?.HasSyncedLyrics == true &&
+                                    !string.IsNullOrWhiteSpace(MediaLyricText.Text);
+                if (hasLyricLine)
+                {
+                    MediaLyricText.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, dur));
+                    MediaIdleBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur));
+                }
+                else
+                {
+                    MediaIdleBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.85, dur));
+                }
+            }
+        };
+        _mediaInfoHideTimer.Start();
+    }
+
+    private void MediaCompactView_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        _isMediaPillHovered = true;
+        _showingMiniInfo = true;
+        _mediaInfoHideTimer?.Stop();
+        var dur = TimeSpan.FromMilliseconds(200);
+        MediaInfoPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, dur));
+        MediaIdleBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur));
+        MediaLyricText.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur));
+    }
+
+    private void MediaCompactView_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        _isMediaPillHovered = false;
+        ShowMediaPillInfoTemporarily();
+    }
+
+    /// <summary>
+    /// 3D album art flip + smooth vertical roll animation whenever a track is skipped or changed.
+    /// </summary>
+    private void PlayTrackRollAnimation(bool reverse)
+    {
+        if (PerformanceController.Instance.Mode == PerformanceMode.Potato) return;
+
+        double startY = reverse ? -18.0 : 18.0;
+        var rollDur = TimeSpan.FromMilliseconds(300);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        // Roll Track Title & Artist (Compact Pill + Expanded Deck)
+        MiniInfoTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(startY, 0, rollDur) { EasingFunction = ease });
+        MediaInfoPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, rollDur));
+        DeckInfoTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(startY, 0, rollDur) { EasingFunction = ease });
+        DeckTrackInfoPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, rollDur));
+
+        // 3D Flip Album Art (ScaleX: 1.0 -> 0.04 -> 1.0)
+        var flip = new DoubleAnimationUsingKeyFrames();
+        flip.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        flip.KeyFrames.Add(new EasingDoubleKeyFrame(0.04, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(150))) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } });
+        flip.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(320))) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+
+        MiniArtScale.BeginAnimation(ScaleTransform.ScaleXProperty, flip);
+        DeckArtScale.BeginAnimation(ScaleTransform.ScaleXProperty, flip);
+    }
+
+    private void OnLyricsLoaded(TrackLyrics? lyrics)
+    {
+        _lastLyricLineIndex = -1;
+        MediaLyricText.Text = string.Empty;
+        LyricsDeckTitle.Text = _mediaService.IsMediaActive ? $"Lyrics · {_mediaService.State.Title}" : "Synced Lyrics";
+
+        RebuildLyricsDeck(lyrics);
+
+        if (lyrics != null && lyrics.HasSyncedLyrics && _mediaService.State.IsPlaying)
+        {
+            if (!_lyricsSyncTimer.IsEnabled) _lyricsSyncTimer.Start();
+            UpdateActiveLyricLine();
+        }
+        else
+        {
+            _lyricsSyncTimer.Stop();
+        }
+    }
+
+    private void RebuildLyricsDeck(TrackLyrics? lyrics)
+    {
+        LyricsLinesPanel.Children.Clear();
+        if (lyrics == null || lyrics.Lines.Count == 0)
+        {
+            LyricsLinesPanel.Children.Add(new TextBlock
+            {
+                Text = _mediaService.IsMediaActive ? "No lyrics found for this track." : "Play any song to load live synced lyrics…",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                FontSize = 12.5,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                Margin = new Thickness(0, 40, 0, 0)
+            });
+            return;
+        }
+
+        for (int i = 0; i < lyrics.Lines.Count; i++)
+        {
+            var group = new TransformGroup();
+            group.Children.Add(new ScaleTransform(0.95, 0.95));
+            group.Children.Add(new TranslateTransform(0, 0));
+
+            LyricsLinesPanel.Children.Add(new TextBlock
+            {
+                Text = lyrics.Lines[i].Text,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                FontSize = 13,
+                FontWeight = FontWeights.Medium,
+                TextWrapping = TextWrapping.Wrap,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                TextAlignment = TextAlignment.Center,
+                RenderTransformOrigin = new System.Windows.Point(0.5, 0.5),
+                RenderTransform = group,
+                Margin = new Thickness(6, 5, 6, 5),
+                Opacity = 0.55
+            });
+        }
+    }
+
+    private DispatcherTimer? _lyricScrollAnimTimer;
+    private double _lyricScrollStart;
+    private double _lyricScrollTarget;
+    private DateTime _lyricScrollStartTime;
+
+    private void SmoothScrollLyricsTo(double targetOffset)
+    {
+        _lyricScrollAnimTimer?.Stop();
+        double maxOffset = LyricsScrollViewer.ScrollableHeight;
+        _lyricScrollStart = LyricsScrollViewer.VerticalOffset;
+        _lyricScrollTarget = Math.Clamp(targetOffset, 0, Math.Max(0, maxOffset));
+        _lyricScrollStartTime = DateTime.UtcNow;
+
+        if (PerformanceController.Instance.Mode == PerformanceMode.Potato || Math.Abs(_lyricScrollTarget - _lyricScrollStart) < 1.0)
+        {
+            LyricsScrollViewer.ScrollToVerticalOffset(_lyricScrollTarget);
+            return;
+        }
+
+        _lyricScrollAnimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _lyricScrollAnimTimer.Tick += (_, _) =>
+        {
+            double t = Math.Clamp((DateTime.UtcNow - _lyricScrollStartTime).TotalMilliseconds / 360.0, 0.0, 1.0);
+            // Smooth CubicEaseOut
+            double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+            LyricsScrollViewer.ScrollToVerticalOffset(_lyricScrollStart + (_lyricScrollTarget - _lyricScrollStart) * eased);
+            if (t >= 1.0) _lyricScrollAnimTimer?.Stop();
+        };
+        _lyricScrollAnimTimer.Start();
+    }
+
+    private void UpdateActiveLyricLine()
+    {
+        var lyrics = _lyricsService.CurrentLyrics;
+        if (lyrics == null || !lyrics.HasSyncedLyrics || !_mediaService.State.IsPlaying) return;
+
+        double elapsed = (DateTime.UtcNow - _basePosTimestamp).TotalSeconds;
+        double estimatedPos = _basePosSeconds + Math.Max(0, elapsed);
+        int idx = _lyricsService.GetActiveLineIndex(estimatedPos);
+
+        if (idx < 0 || idx == _lastLyricLineIndex || idx >= lyrics.Lines.Count) return;
+        _lastLyricLineIndex = idx;
+
+        string lineText = lyrics.Lines[idx].Text;
+        MediaLyricText.Text = lineText;
+
+        // Roll-in animation for the new lyric line in Media Compact Pill (if enabled)
+        if (_telemetryService.Telemetry.ShowMiniPillLyrics && !_showingMiniInfo && !_isMediaPillHovered && MediaCompactView.Visibility == Visibility.Visible)
+        {
+            var dur = TimeSpan.FromMilliseconds(280);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            MiniLyricTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, dur) { EasingFunction = ease });
+            MediaLyricText.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, dur));
+            MediaIdleBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur));
+        }
+
+        // Animated highlight + smooth centered scroll in Lyrics Deck
+        var accent = new SolidColorBrush(_mediaService.State.PosterColor);
+        var muted = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF));
+        var animDur = TimeSpan.FromMilliseconds(280);
+        var animEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        for (int i = 0; i < LyricsLinesPanel.Children.Count; i++)
+        {
+            if (LyricsLinesPanel.Children[i] is TextBlock tb)
+            {
+                bool active = i == idx;
+                tb.Foreground = active ? accent : muted;
+                tb.FontWeight = active ? FontWeights.Bold : FontWeights.Medium;
+                double targetOpacity = active ? 1.0 : (i < idx ? 0.32 : 0.60);
+                tb.BeginAnimation(OpacityProperty, new DoubleAnimation(targetOpacity, animDur));
+
+                if (tb.RenderTransform is TransformGroup tg && tg.Children.Count >= 2 &&
+                    tg.Children[0] is ScaleTransform sc && tg.Children[1] is TranslateTransform tr)
+                {
+                    double targetScale = active ? 1.08 : 0.94;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(targetScale, animDur) { EasingFunction = animEase });
+                    sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(targetScale, animDur) { EasingFunction = animEase });
+                    if (active)
+                    {
+                        tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, animDur) { EasingFunction = animEase });
+                    }
+                }
+
+                if (active && TabLyricsDeck.Visibility == Visibility.Visible)
+                {
+                    try
+                    {
+                        var pos = tb.TranslatePoint(new System.Windows.Point(0, 0), LyricsLinesPanel);
+                        double centeredOffset = pos.Y - (LyricsScrollViewer.ViewportHeight / 2.0) + (tb.ActualHeight / 2.0);
+                        SmoothScrollLyricsTo(centeredOffset);
+                    }
+                    catch { }
+                }
+            }
+        }
+    }
+
+    private void OnMediaChanged(MediaState media)
+    {
+        MiniTrackTitle.Text = media.Title;
+        MiniTrackArtist.Text = media.Artist;
+        MiniAlbumArt.Source = media.ThumbnailImage;
+
+        DeckTrackTitle.Text = media.Title;
+        DeckTrackArtist.Text = media.Artist;
+        DeckAlbumArt.Source = media.ThumbnailImage;
+        PlayPauseIconPath.Data = (Geometry)FindResource(media.IsPlaying ? "IconPause" : "IconPlay");
+        MockMediaBtn.Content = _mediaService.IsMockMode ? "Real" : "Mock";
+
+        _updatingSliders = true;
+        MediaSeekSlider.Maximum = Math.Max(1, media.DurationSeconds);
+        MediaSeekSlider.Value = Math.Clamp(media.PositionSeconds, 0, MediaSeekSlider.Maximum);
+        _updatingSliders = false;
+
+        _basePosSeconds = media.PositionSeconds;
+        _basePosTimestamp = DateTime.UtcNow;
+
+        // Detect track skip/change -> play 3D flip + roll animation & fetch synced lyrics!
+        string trackKey = $"{media.Title}|{media.Artist}";
+        if (trackKey != _lastDisplayedTrackKey && media.IsMediaActive)
+        {
+            _lastDisplayedTrackKey = trackKey;
+            PlayTrackRollAnimation(_lastSkipWasPrevious);
+            _lastSkipWasPrevious = false;
+            ShowMediaPillInfoTemporarily();
+            _ = _lyricsService.LoadLyricsForTrackAsync(media.Title, media.Artist, media.Album);
+        }
+
+        if (!media.IsPlaying)
+        {
+            if (_waveTimer.IsEnabled) _waveTimer.Stop();
+            _lyricsSyncTimer.Stop();
+            SetWaveBarsPausedDots();
+        }
+        else
+        {
+            if (_lyricsService.CurrentLyrics?.HasSyncedLyrics == true && !_lyricsSyncTimer.IsEnabled)
+                _lyricsSyncTimer.Start();
+            if (MediaCompactView.Visibility == Visibility.Visible)
+            {
+                SetWaveBarsPlaying();
+                if (PerformanceController.Instance.Mode != PerformanceMode.Potato && !_waveTimer.IsEnabled)
+                    _waveTimer.Start();
+            }
+        }
+
+        ApplyActiveTheme();
+
+        if (_currentState is IslandState.Compact or IslandState.MediaCompact)
+        {
+            TransitionToState(DetermineCollapsedState());
+        }
+    }
+
+    private void ShowVolumeHud(double vol, bool muted)
+    {
+        if (_currentState is IslandState.Expanded or IslandState.Alert) return;
+
+        int pct = muted ? 0 : (int)Math.Round(vol * 100);
+        VolumeHudIcon.Data = (Geometry)FindResource(muted || pct == 0 ? "IconVolumeMute" : "IconVolumeHigh");
+        VolumeHudIcon.Fill = new SolidColorBrush(muted || pct == 0 ? Color.FromRgb(0xE5, 0x4D, 0x58) : Color.FromRgb(0x4E, 0xE4, 0xBA));
+        VolumeHudText.Text = muted ? LocalizationService.Get("muted", _telemetryService.IsArabic) : $"{pct}%";
+        VolumeHudFill.Width = Math.Clamp(muted ? 0 : vol, 0, 1) * 180.0;
+
+        _isVolumeHudActive = true;
+        TransitionToState(_currentState);
+
+        _volumeHudTimer?.Stop();
+        _volumeHudTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(IslandConstants.VolumeHudDismissMs) };
+        _volumeHudTimer.Tick += (_, _) =>
+        {
+            _volumeHudTimer?.Stop();
+            _isVolumeHudActive = false;
+            TransitionToState(DetermineCollapsedState());
+        };
+        _volumeHudTimer.Start();
+    }
+
+    private void OnNotificationReceived(IslandNotificationEvent evt)
+    {
+        _alertDismissTimer?.Stop();
+        if (_currentState != IslandState.Alert) _stateBeforeAlert = _currentState;
+        _activeAlert = evt;
+
+        Color accent = evt.Type switch
+        {
+            IslandEventType.WhatsApp => Color.FromRgb(0x25, 0xD3, 0x66),
+            IslandEventType.Success => Color.FromRgb(0x10, 0xB9, 0x81),
+            IslandEventType.Warning => Color.FromRgb(0xF5, 0x9E, 0x0B),
+            IslandEventType.Error => Color.FromRgb(0xEF, 0x44, 0x44),
+            IslandEventType.AgentApproval => Color.FromRgb(0x5E, 0xEA, 0xD4),
+            _ => Color.FromRgb(0x8B, 0x5C, 0xF6)
+        };
+
+        string iconKey = evt.Type switch
+        {
+            IslandEventType.WhatsApp => "IconWhatsApp",
+            IslandEventType.Success => "IconCheck",
+            IslandEventType.Warning => "IconAlert",
+            IslandEventType.Error => "IconClose",
+            _ => "IconSparkles"
+        };
+
+        var brush = new SolidColorBrush(accent);
+        AlertIconPath.Data = (Geometry)FindResource(iconKey);
+        AlertIconPath.Fill = brush;
+        AlertIconBg.BorderBrush = brush;
+        AlertIconBg.Background = new SolidColorBrush(Color.FromArgb(40, accent.R, accent.G, accent.B));
+        AlertSourceText.Text = evt.Source.ToUpperInvariant();
+        AlertSourceText.Foreground = brush;
+        AlertBadge.Background = new SolidColorBrush(Color.FromArgb(50, accent.R, accent.G, accent.B));
+        AlertTitleText.Text = evt.Title;
+        AlertMessageText.Text = evt.Message;
+
+        bool isApproval = evt.IsApprovalRequired || evt.Type == IslandEventType.AgentApproval;
+        AlertApproveBtn.Visibility = isApproval ? Visibility.Visible : Visibility.Collapsed;
+        AlertRejectBtn.Visibility = isApproval ? Visibility.Visible : Visibility.Collapsed;
+
+        TransitionToState(IslandState.Alert);
+
+        if (!isApproval)
+        {
+            _alertDismissTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(IslandConstants.AlertAutoDismissMs) };
+            _alertDismissTimer.Tick += (_, _) => DismissAlert();
+            _alertDismissTimer.Start();
+        }
+    }
+
+    private void DismissAlert()
+    {
+        _alertDismissTimer?.Stop();
+        _activeAlert = null;
+        TransitionToState(_stateBeforeAlert == IslandState.Expanded ? IslandState.Expanded : DetermineCollapsedState());
+    }
+
+    private void RefreshAudioUi()
+    {
+        double effective = _audioService.IsMuted ? 0.0 : _audioService.Volume;
+        int pct = (int)Math.Round(effective * 100);
+
+        StripVolumeLabel.Text = LocalizationService.Get("volume", _telemetryService.IsArabic);
+        StripVolumePct.Text = _audioService.IsMuted ? LocalizationService.Get("muted", _telemetryService.IsArabic) : $"{pct}%";
+        StripVolumeIcon.Data = (Geometry)FindResource(_audioService.IsMuted || pct == 0 ? "IconVolumeMute" : "IconVolumeHigh");
+        StripVolumeIcon.Fill = new SolidColorBrush(_audioService.IsMuted ? Color.FromRgb(0xE5, 0x4D, 0x58) : Color.FromRgb(0xE8, 0xEA, 0xED));
+        double stripW = StripVolumeBorder.ActualWidth > 0 ? StripVolumeBorder.ActualWidth : 170;
+        StripVolumeFill.Width = stripW * effective;
+
+        SoundMasterPercent.Text = _audioService.IsMuted ? "0%" : $"{pct}%";
+        SoundMuteIconPath.Data = (Geometry)FindResource(_audioService.IsMuted || pct == 0 ? "IconVolumeMute" : "IconVolumeHigh");
+        SoundMuteIconPath.Fill = new SolidColorBrush(_audioService.IsMuted ? Color.FromRgb(0xE5, 0x4D, 0x58) : Color.FromRgb(0xF1, 0xF5, 0xF9));
+        UpdateMasterVolTrackVisual();
+    }
+
+    private void UpdateMasterVolTrackVisual()
+    {
+        double effective = _audioService.IsMuted ? 0.0 : _audioService.Volume;
+        double trackW = MasterVolTrack.ActualWidth > 0 ? MasterVolTrack.ActualWidth : 560;
+        MasterVolFill.Width = Math.Clamp(trackW * effective, 0, trackW);
+    }
+
+    private void SetMasterVolumeFromMouse(System.Windows.Input.MouseEventArgs e)
+    {
+        double trackW = MasterVolTrack.ActualWidth;
+        if (trackW <= 0) return;
+        double x = Math.Clamp(e.GetPosition(MasterVolTrack).X, 0, trackW);
+        _audioService.SetVolume(x / trackW);
+    }
+
+    private void MasterVolTrack_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _isDraggingMasterVol = true;
+        MasterVolTrack.CaptureMouse();
+        SetMasterVolumeFromMouse(e);
+    }
+
+    private void MasterVolTrack_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (_isDraggingMasterVol) SetMasterVolumeFromMouse(e);
+    }
+
+    private void MasterVolTrack_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_isDraggingMasterVol)
+        {
+            _isDraggingMasterVol = false;
+            MasterVolTrack.ReleaseMouseCapture();
+        }
+    }
+
+    private void MasterVolTrack_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateMasterVolTrackVisual();
+
+    private void StripVolumeBorder_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        double delta = e.Delta > 0 ? 0.04 : -0.04;
+        _audioService.SetVolume(_audioService.Volume + delta);
+        e.Handled = true;
+    }
+
+    private void RebuildSoundDeckLists()
+    {
+        OutputDevicesPanel.Children.Clear();
+        foreach (var dev in _audioService.OutputDevices)
+        {
+            var btn = new Button
+            {
+                Content = (dev.IsDefault ? "● " : "○ ") + dev.Name,
+                Style = (Style)FindResource(dev.IsDefault ? "AccentButton" : "PillButton"),
+                HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left,
+                Margin = new Thickness(0, 2, 0, 2),
+                Height = 28
+            };
+            btn.Click += (_, _) => _audioService.SetDefaultDevice(dev.Id);
+            OutputDevicesPanel.Children.Add(btn);
+        }
+
+        AppSessionsPanel.Children.Clear();
+        foreach (var app in _audioService.AppSessions)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 4) };
+            var lbl = new TextBlock
+            {
+                Text = $"{app.Name} ({(int)(app.Volume * 100)}%)",
+                Foreground = Brushes.White,
+                FontSize = 10.5,
+                Width = 115,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var slider = new Slider
+            {
+                Style = (Style)FindResource("ModernSlider"),
+                Minimum = 0,
+                Maximum = 100,
+                Value = app.Volume * 100,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            int pid = app.ProcessId;
+            slider.ValueChanged += (_, args) => _audioService.SetAppVolume(pid, args.NewValue / 100.0);
+            DockPanel.SetDock(lbl, Dock.Left);
+            row.Children.Add(lbl);
+            row.Children.Add(slider);
+            AppSessionsPanel.Children.Add(row);
+        }
+    }
+
+    private void RefreshWifiUi()
+    {
+        StripWifiText.Text = _wifiService.IsConnected ? _wifiService.Ssid : "Wi-Fi Off";
+
+        if (TabWifiDeck.Visibility == Visibility.Visible)
+        {
+            WifiNetworksPanel.Children.Clear();
+            foreach (var net in _wifiService.AvailableNetworks)
+            {
+                var btn = new Button
+                {
+                    Content = $"{(net.IsConnected ? "● " : "")}{net.Ssid}  ·  {net.SignalQuality}%",
+                    Style = (Style)FindResource(net.IsConnected ? "AccentButton" : "PillButton"),
+                    HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left,
+                    Margin = new Thickness(0, 2, 0, 2),
+                    Height = 30
+                };
+                string ssid = net.Ssid;
+                btn.Click += async (_, _) => await _wifiService.ConnectAsync(ssid);
+                WifiNetworksPanel.Children.Add(btn);
+            }
+        }
+    }
+
+    private void RefreshTelemetryUi()
+    {
+        var t = _telemetryService.Telemetry;
+        bool ar = t.IsArabic;
+
+        RootContent.FlowDirection = ar ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        GameModeBtn.Content = LocalizationService.Get("gameModeAuto", ar);
+        GameModeBtn.BorderBrush = new SolidColorBrush(t.IsFullscreenGame ? Color.FromRgb(0x4A, 0xDE, 0x80) : Color.FromRgb(0x26, 0x2B, 0x33));
+        NowPlayingHeader.Text = LocalizationService.Get("nowPlaying", ar);
+        PerfHeaderText.Text = LocalizationService.Get("performance", ar);
+        LanguageToggleBtn.Content = $"{LocalizationService.Get("interfaceLang", ar)}: {LocalizationService.Get("langCode", ar)}";
+
+        TelemetryFpsText.Text = $"{t.Fps} FPS";
+        TelemetryDetailText.Text = $"CPU {t.CpuTemp}°C ({t.CpuUsage}%) · GPU {t.GpuTemp}°C · {t.GpuUtil}%";
+
+        // Sync Minimized Pill Lyrics toggle switches
+        bool showMini = t.ShowMiniPillLyrics;
+        MiniLyricsStatusText.Text = showMini ? "Visible in minimized mode" : "Hidden (Minimal bar only)";
+        MiniLyricsSettingsSwitch.IsChecked = showMini;
+        MiniLyricsDeckSwitch.IsChecked = showMini;
+        if (!showMini && !_showingMiniInfo)
+        {
+            MediaLyricText.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(200)));
+            MediaIdleBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.85, TimeSpan.FromMilliseconds(200)));
+        }
+
+        UpdateCompactPillText();
+    }
+
+    private void RefreshTimerUi()
+    {
+        var tm = _timerService.Timer;
+        var sw = _timerService.Stopwatch;
+        StripTimerLabel.Text = LocalizationService.Get("timer", _telemetryService.IsArabic);
+        StripTimerVal.Text = tm.TimeStr;
+        TimerBigText.Text = tm.TimeStr;
+        TimerEndsText.Text = tm.EndsAt;
+        TimerStartBtn.Content = tm.IsRunning ? "Pause" : "Start";
+
+        SwMainText.Text = sw.MainStr;
+        SwSubText.Text = sw.SubStr;
+        SwLapText.Text = sw.CurrentLapStr;
+        SwStartBtn.Content = sw.IsRunning ? "Stop" : "Start";
+        SwLapBtn.Content = sw.IsRunning ? "Lap" : "Reset";
+
+        SwLapsPanel.Children.Clear();
+        foreach (var lap in sw.Laps)
+        {
+            var color = lap.IsFastest ? Color.FromRgb(0x4A, 0xDE, 0x80)
+                : lap.IsSlowest ? Color.FromRgb(0xEF, 0x44, 0x44)
+                : Color.FromRgb(0xE8, 0xEA, 0xED);
+            SwLapsPanel.Children.Add(new TextBlock
+            {
+                Text = $"Lap {lap.LapNum}   {lap.LapTimeStr}",
+                Foreground = new SolidColorBrush(color),
+                FontSize = 11.5,
+                Margin = new Thickness(4, 2, 4, 2)
+            });
+        }
+        UpdateCompactPillText();
+    }
+
+    private void RefreshAgentUi()
+    {
+        AgentHeaderText.Text = $"{LocalizationService.Get("aiAgent", _telemetryService.IsArabic)} · {_agentService.AgentName}";
+        AgentStatusText.Text = _agentService.StatusText;
+        AgentApproveBtn.IsEnabled = _agentService.IsWaitingPermission;
+        AgentRejectBtn.IsEnabled = _agentService.IsWaitingPermission;
+    }
+
+    private void RefreshWhatsAppSettingsUi()
+    {
+        bool hidden = _whatsAppService.IsSystemBannerHidden;
+        WhatsAppToastStatusText.Text = hidden ? "Hidden (Dynamic Island Exclusive)" : "Visible in Windows Action Center";
+        ToggleWhatsAppBannerBtn.Content = hidden ? "Unhide" : "Hide";
+    }
+
+    private static Color BlendColor(Color baseCol, Color tint, double amount)
+    {
+        double inv = 1.0 - amount;
+        return Color.FromRgb(
+            (byte)Math.Clamp(baseCol.R * inv + tint.R * amount, 0, 255),
+            (byte)Math.Clamp(baseCol.G * inv + tint.G * amount, 0, 255),
+            (byte)Math.Clamp(baseCol.B * inv + tint.B * amount, 0, 255));
+    }
+
+    private void ApplyActiveTheme()
+    {
+        var theme = ThemePackageService.Instance.ActiveTheme;
+        var baseBg = DynamicIslandThemeModel.ParseHex(theme.IslandConfig.BackgroundHex, Color.FromRgb(0x09, 0x09, 0x0B));
+        var staticAccent = DynamicIslandThemeModel.ParseHex(theme.IslandConfig.AccentHex, Color.FromRgb(0x5E, 0xEA, 0xD4));
+        byte alpha = (byte)Math.Clamp((int)(theme.IslandConfig.Opacity * 255), 190, 255);
+        ActiveThemeText.Text = $"Active: {theme.ThemeName}";
+
+        bool useAdaptive = theme.AdaptiveColors.Enabled && _mediaService.IsMediaActive;
+        Color activeAccent = useAdaptive ? _mediaService.State.PosterColor : staticAccent;
+        Color surfaceTint = BlendColor(Color.FromRgb(0x14, 0x18, 0x1E), activeAccent, 0.08);
+        Color borderTint = BlendColor(Color.FromRgb(0x26, 0x2B, 0x33), activeAccent, 0.22);
+
+        // Compute readable foreground on accent buttons & switches
+        double lum = (0.299 * activeAccent.R + 0.587 * activeAccent.G + 0.114 * activeAccent.B) / 255.0;
+        Color accentText = lum > 0.55 ? Color.FromRgb(0x04, 0x20, 0x1C) : Color.FromRgb(0xFF, 0xFF, 0xFF);
+
+        // Update global DynamicResources so EVERY switch, button, slider, volume bar, and scrollbar takes the active theme!
+        var res = Application.Current.Resources;
+        res["ThemeAccentBrush"] = new SolidColorBrush(activeAccent);
+        res["ThemeAccentTextBrush"] = new SolidColorBrush(accentText);
+        res["ThemeAccentSoftBrush"] = new SolidColorBrush(Color.FromArgb(46, activeAccent.R, activeAccent.G, activeAccent.B));
+        res["ThemeAccentBorderBrush"] = new SolidColorBrush(Color.FromArgb(115, activeAccent.R, activeAccent.G, activeAccent.B));
+        res["ThemeSurfaceBrush"] = new SolidColorBrush(surfaceTint);
+        res["ThemeBorderBrush"] = new SolidColorBrush(borderTint);
+
+        if (useAdaptive)
+        {
+            double intensity = Math.Clamp(theme.AdaptiveColors.Intensity, 0.2, 1.0);
+            var primary = _mediaService.State.PosterColor;
+            var secondary = _mediaService.State.SecondaryPosterColor;
+
+            var tone1 = BlendColor(baseBg, primary, 0.34 * intensity);
+            var tone2 = BlendColor(baseBg, secondary, 0.24 * intensity);
+
+            IslandCapsule.Background = new LinearGradientBrush(
+                Color.FromArgb(alpha, tone1.R, tone1.G, tone1.B),
+                Color.FromArgb(alpha, tone2.R, tone2.G, tone2.B),
+                new System.Windows.Point(0, 0),
+                new System.Windows.Point(1, 1));
+
+            IslandCapsule.BorderBrush = new SolidColorBrush(Color.FromArgb(145, primary.R, primary.G, primary.B));
+        }
+        else
+        {
+            IslandCapsule.Background = new SolidColorBrush(Color.FromArgb(alpha, baseBg.R, baseBg.G, baseBg.B));
+            IslandCapsule.BorderBrush = new SolidColorBrush(Color.FromArgb(75, staticAccent.R, staticAccent.G, staticAccent.B));
+        }
+
+        var waveBrush = new SolidColorBrush(activeAccent);
+        WaveBar1.Background = waveBrush;
+        WaveBar2.Background = waveBrush;
+        WaveBar3.Background = waveBrush;
+        WaveBar4.Background = waveBrush;
+        MediaIdleBar.Background = waveBrush;
+        TimerBigText.Foreground = waveBrush;
+        SwSubText.Foreground = waveBrush;
+    }
+
+    private void ApplyPerformanceMode()
+    {
+        var mode = PerformanceController.Instance.Mode;
+        CapsuleShadow.Opacity = PerformanceController.Instance.EnableShadows ? 0.6 : 0.0;
+
+        PerfPotatoBtn.Style = (Style)FindResource(mode == PerformanceMode.Potato ? "AccentButton" : "PillButton");
+        PerfMidBtn.Style = (Style)FindResource(mode == PerformanceMode.Mid ? "AccentButton" : "PillButton");
+        PerfHighBtn.Style = (Style)FindResource(mode == PerformanceMode.HighEnd ? "AccentButton" : "PillButton");
+
+        (HeaderPerfText.Text, PerfModeDescText.Text) = mode switch
+        {
+            PerformanceMode.Potato => ("Potato", "Active: Potato · Ultra-Light (0% GPU effects, 10Hz poll)"),
+            PerformanceMode.HighEnd => ("High-End", "Active: High-End · 120Hz+ fluid animations & shadows"),
+            _ => ("Balanced", "Active: Balanced · Smooth 60Hz animations & low CPU")
+        };
+    }
+
+    private void ShowDeckTab(int index)
+    {
+        TabBentoHome.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TabSoundDeck.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+        TabWifiDeck.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+        TabTimerDeck.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+        TabSettingsDeck.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
+        TabLyricsDeck.Visibility = index == 5 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (index == 1)
+        {
+            _audioService.StartMicMonitoring();
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, RefreshAudioUi);
+        }
+        else
+        {
+            _audioService.StopMicMonitoring();
+        }
+
+        if (index == 2) _wifiService.ScanNetworks();
+    }
+
+    // --- Click Handlers ---
+
+    private void IslandCapsule_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_isMoveMode)
+        {
+            DragMove();
+            return;
+        }
+        if (_currentState != IslandState.Expanded)
+        {
+            ExpandDeck();
+        }
+    }
+
+    private void GameModeBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.ToggleGameMode();
+
+    private void CyclePerfModeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var next = PerformanceController.Instance.Mode switch
+        {
+            PerformanceMode.Potato => PerformanceMode.Mid,
+            PerformanceMode.Mid => PerformanceMode.HighEnd,
+            _ => PerformanceMode.Potato
+        };
+        PerformanceController.Instance.SetMode(next);
+    }
+
+    private void MoveModeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _isMoveMode = !_isMoveMode;
+        MoveModeBtn.BorderBrush = new SolidColorBrush(_isMoveMode ? Color.FromRgb(0xF5, 0x9E, 0x0B) : Color.FromRgb(0x26, 0x2B, 0x33));
+    }
+
+    private void OpenSettingsBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(4);
+    private void CollapseBtn_Click(object sender, RoutedEventArgs e) => CollapseDeck();
+    private void BackToHomeBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(0);
+    private void OpenSoundTabBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(1);
+    private void OpenWifiTabBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(2);
+    private void OpenTimerTabBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(3);
+    private void OpenLyricsTabBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(5);
+    private void OpenBluetoothBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.OpenBluetooth();
+    private void ScreenshotBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.TakeScreenshot();
+    private void TestWhatsAppBtn_Click(object sender, RoutedEventArgs e) => _whatsAppService.TriggerMockWhatsApp();
+    private void ToggleMockMediaBtn_Click(object sender, RoutedEventArgs e) => _mediaService.ToggleMockMode();
+
+    private async void PlayPauseBtn_Click(object sender, RoutedEventArgs e) => await _mediaService.TogglePlayPauseAsync();
+    private async void NextTrackBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _lastSkipWasPrevious = false;
+        await _mediaService.NextAsync();
+    }
+    private async void PrevTrackBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _lastSkipWasPrevious = true;
+        await _mediaService.PreviousAsync();
+    }
+    private async void MediaSeekSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_updatingSliders && MediaSeekSlider.IsMouseCaptureWithin)
+        {
+            _basePosSeconds = e.NewValue;
+            _basePosTimestamp = DateTime.UtcNow;
+            _lastLyricLineIndex = -1;
+            await _mediaService.SeekAsync(e.NewValue);
+        }
+    }
+
+    private void SoundMuteBtn_Click(object sender, RoutedEventArgs e) => _audioService.ToggleMute();
+
+    private void WifiScanBtn_Click(object sender, RoutedEventArgs e) => _wifiService.ScanNetworks();
+    private void WifiSettingsBtn_Click(object sender, RoutedEventArgs e) => _wifiService.OpenSettings();
+
+    private void SubtabTimerBtn_Click(object sender, RoutedEventArgs e)
+    {
+        TimerSubView.Visibility = Visibility.Visible;
+        StopwatchSubView.Visibility = Visibility.Collapsed;
+        SubtabTimerBtn.Style = (Style)FindResource("AccentButton");
+        SubtabSwBtn.Style = (Style)FindResource("PillButton");
+    }
+
+    private void SubtabSwBtn_Click(object sender, RoutedEventArgs e)
+    {
+        TimerSubView.Visibility = Visibility.Collapsed;
+        StopwatchSubView.Visibility = Visibility.Visible;
+        SubtabSwBtn.Style = (Style)FindResource("AccentButton");
+        SubtabTimerBtn.Style = (Style)FindResource("PillButton");
+    }
+
+    private void TimerPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int mins))
+            _timerService.TimerSetPreset(mins);
+    }
+    private void TimerStartBtn_Click(object sender, RoutedEventArgs e) => _timerService.TimerPlayPause();
+    private void TimerResetBtn_Click(object sender, RoutedEventArgs e) => _timerService.TimerReset();
+    private void SwStartBtn_Click(object sender, RoutedEventArgs e) => _timerService.StopwatchStartStop();
+    private void SwLapBtn_Click(object sender, RoutedEventArgs e) => _timerService.StopwatchLapOrReset();
+
+    private void AgentApproveBtn_Click(object sender, RoutedEventArgs e) => _agentService.ApproveEdit();
+    private void AgentRejectBtn_Click(object sender, RoutedEventArgs e) => _agentService.RejectEdit();
+    private void AlertApproveBtn_Click(object sender, RoutedEventArgs e) { _activeAlert?.OnApprove?.Invoke(); DismissAlert(); }
+    private void AlertRejectBtn_Click(object sender, RoutedEventArgs e) { _activeAlert?.OnReject?.Invoke(); DismissAlert(); }
+    private void AlertDismissBtn_Click(object sender, RoutedEventArgs e) => DismissAlert();
+
+    private void CycleThemeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var themes = ThemePackageService.Instance.InstalledThemes;
+        if (themes.Count == 0) return;
+        int idx = themes.FindIndex(t => t.BasePath == ThemePackageService.Instance.ActiveTheme.BasePath);
+        ThemePackageService.Instance.SetActiveTheme(themes[(idx + 1) % themes.Count]);
+    }
+
+    private void ImportThemeBtn_Click(object sender, RoutedEventArgs e) => ThemePackageService.Instance.PickAndImportTheme();
+    private void PerfModeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && Enum.TryParse<PerformanceMode>(btn.Tag?.ToString(), out var mode))
+            PerformanceController.Instance.SetMode(mode);
+    }
+    private void ToggleWhatsAppBannerBtn_Click(object sender, RoutedEventArgs e) => _whatsAppService.ToggleSystemBanner();
+    private void ToggleMiniLyricsBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.ToggleMiniPillLyrics();
+    private void LanguageToggleBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.ToggleLanguage();
+    private void ExitAppBtn_Click(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+}

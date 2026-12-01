@@ -1,0 +1,140 @@
+using System.Drawing;
+using System.IO;
+using System.Threading;
+using System.Windows;
+using System.Windows.Forms;
+using DynamicIslandNative.Services;
+using DynamicIslandNative.UI;
+using Application = System.Windows.Application;
+using MessageBox = System.Windows.MessageBox;
+
+namespace DynamicIslandNative;
+
+public partial class App : Application
+{
+    private Mutex? _singleInstanceMutex;
+    private NotifyIcon? _trayIcon;
+    private MainWindow? _mainWindow;
+
+    private SmtcMediaService? _mediaService;
+    private SystemAudioService? _audioService;
+    private SystemWifiService? _wifiService;
+    private SystemTelemetryService? _telemetryService;
+    private TimerStopwatchService? _timerService;
+    private AgentService? _agentService;
+    private IpcNotificationServer? _ipcServer;
+    private WhatsAppNotificationService? _whatsAppService;
+    private LyricsService? _lyricsService;
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        DispatcherUnhandledException += (_, args) =>
+        {
+            LogCrash(args.Exception);
+            args.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception ex) LogCrash(ex);
+        };
+
+        try
+        {
+            _singleInstanceMutex = new Mutex(true, "DynamicIslandNative_SingleInstance_Mutex", out bool isNew);
+            if (!isNew)
+            {
+                Shutdown();
+                return;
+            }
+
+            ThemePackageService.Instance.Init();
+            PerformanceController.Instance.Init();
+
+            _mediaService = new SmtcMediaService();
+            _audioService = new SystemAudioService();
+            _wifiService = new SystemWifiService();
+            _telemetryService = new SystemTelemetryService();
+            _timerService = new TimerStopwatchService();
+            _agentService = new AgentService();
+            _ipcServer = new IpcNotificationServer(_agentService);
+            _whatsAppService = new WhatsAppNotificationService();
+            _lyricsService = new LyricsService();
+
+            _whatsAppService.NotificationReceived += evt => _ipcServer.Dispatch(evt);
+            _ipcServer.Start();
+
+            _mainWindow = new MainWindow(
+                _mediaService,
+                _audioService,
+                _wifiService,
+                _telemetryService,
+                _timerService,
+                _agentService,
+                _ipcServer,
+                _whatsAppService,
+                _lyricsService);
+
+            _mainWindow.Show();
+            SetupTrayIcon();
+
+            await _mediaService.StartAsync();
+            await _whatsAppService.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            LogCrash(ex);
+            MessageBox.Show($"Dynamic Island startup error:\n{ex.Message}", "Dynamic Island", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown();
+        }
+    }
+
+    private static void LogCrash(Exception ex)
+    {
+        try
+        {
+            var path = Path.Combine(Path.GetTempPath(), "dynamic_island_native_crash.log");
+            File.AppendAllText(path, $"[{DateTime.Now:O}] {ex}\n\n");
+        }
+        catch { }
+    }
+
+    private void SetupTrayIcon()
+    {
+        _trayIcon = new NotifyIcon
+        {
+            Icon = SystemIcons.Application,
+            Text = "Dynamic Island (Native WPF)",
+            Visible = true
+        };
+
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Expand / Collapse", null, (_, _) => Dispatcher.Invoke(() => _mainWindow?.ToggleExpandOrCollapse()));
+        menu.Items.Add("Reset to Top Center", null, (_, _) => Dispatcher.Invoke(() => _mainWindow?.ResetToTopCenter()));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Test Antigravity Alert", null, (_, _) => _ipcServer?.TriggerMockEvent());
+        menu.Items.Add("Test WhatsApp Alert", null, (_, _) => _whatsAppService?.TriggerMockWhatsApp());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Exit Dynamic Island", null, (_, _) => Shutdown());
+
+        _trayIcon.ContextMenuStrip = menu;
+        _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(() => _mainWindow?.ToggleExpandOrCollapse());
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _trayIcon?.Dispose();
+        _mainWindow?.Close();
+        _mediaService?.Dispose();
+        _audioService?.Dispose();
+        _wifiService?.Dispose();
+        _telemetryService?.Dispose();
+        _timerService?.Dispose();
+        _ipcServer?.Dispose();
+        _whatsAppService?.Dispose();
+        _singleInstanceMutex?.ReleaseMutex();
+        _singleInstanceMutex?.Dispose();
+        base.OnExit(e);
+    }
+}
