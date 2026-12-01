@@ -34,5 +34,12 @@ if (-not $iscc) {
 }
 
 & $iscc "$ProjectRoot\installer\DynamicIslandSetup.iss"
+
+$webDlDir = Join-Path $ProjectRoot "website\downloads"
+New-Item -ItemType Directory -Force -Path $webDlDir | Out-Null
+Copy-Item -Path "$ProjectRoot\dist\DynamicNotch-Setup.exe" -Destination "$webDlDir\DynamicNotch-Setup.exe" -Force
+
 Write-Host ""
-Write-Host "Done! Installer created in: $ProjectRoot\dist\" -ForegroundColor Green
+Write-Host "Done! Installer ready in:" -ForegroundColor Green
+Write-Host "  $ProjectRoot\dist\DynamicNotch-Setup.exe" -ForegroundColor White
+Write-Host "  $webDlDir\DynamicNotch-Setup.exe (website direct download)" -ForegroundColor White
