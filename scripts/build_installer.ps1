@@ -1,0 +1,35 @@
+param(
+    [switch]$SelfContained = $false
+)
+
+$ErrorActionPreference = "Stop"
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
+Set-Location $ProjectRoot
+
+Write-Host "1/3 Stopping running DynamicIsland.exe (if any)..." -ForegroundColor Cyan
+taskkill /F /IM DynamicIsland.exe 2>$null | Out-Null
+
+Write-Host "2/3 Publishing Release win-x64 build..." -ForegroundColor Cyan
+$scFlag = if ($SelfContained) { "true" } else { "false" }
+dotnet publish -c Release -r win-x64 --self-contained $scFlag
+
+Write-Host "3/3 Compiling Windows Setup installer with Inno Setup..." -ForegroundColor Cyan
+$isccPaths = @(
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+)
+$iscc = $isccPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if (-not $iscc) {
+    Write-Host ""
+    Write-Host "Inno Setup 6 was not found!" -ForegroundColor Yellow
+    Write-Host "Install it in one command:" -ForegroundColor White
+    Write-Host "  winget install JRSoftware.InnoSetup" -ForegroundColor Green
+    Write-Host "Then re-run: .\scripts\build_installer.ps1" -ForegroundColor White
+    exit 1
+}
+
+& $iscc "$ProjectRoot\installer\DynamicIslandSetup.iss"
+Write-Host ""
+Write-Host "Done! Installer created in: $ProjectRoot\dist\" -ForegroundColor Green

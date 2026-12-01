@@ -106,9 +106,13 @@ public partial class MainWindow : Window
         _lyricsSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _lyricsSyncTimer.Tick += (_, _) => UpdateActiveLyricLine();
 
-        // 1-second clock updater
+        // 1-second clock & media elapsed timestamp updater
         _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _clockTimer.Tick += (_, _) => UpdateCompactPillText();
+        _clockTimer.Tick += (_, _) =>
+        {
+            UpdateCompactPillText();
+            UpdateElapsedTimeLabels();
+        };
         _clockTimer.Start();
 
         // Waveform animation timer (ONLY runs when MediaCompact is visible and playing -> 0% CPU when idle!)
@@ -235,12 +239,16 @@ public partial class MainWindow : Window
             ? new Size(IslandConstants.VolumeHudSize.Width, theme.IdleHeight)
             : nextState switch
             {
-                IslandState.Compact => new Size(IslandConstants.CompactSize.Width, theme.IdleHeight),
-                IslandState.MediaCompact => new Size(IslandConstants.MediaCompactSize.Width, Math.Max(42, theme.IdleHeight)),
+                IslandState.Compact => _telemetryService.IsGameModeActive
+                    ? IslandConstants.CompactGameSize
+                    : new Size(IslandConstants.CompactSize.Width, Math.Min(36, theme.IdleHeight)),
+                IslandState.MediaCompact => new Size(IslandConstants.MediaCompactSize.Width, Math.Max(46, theme.IdleHeight)),
                 IslandState.Alert => IslandConstants.AlertSize,
                 IslandState.Expanded => new Size(IslandConstants.ExpandedSize.Width, theme.ExpandedHeight),
                 _ => IslandConstants.CompactSize
             };
+
+        UpdateVinylSpinAnimation(_mediaService.State.IsPlaying && (nextState == IslandState.MediaCompact || nextState == IslandState.Expanded));
 
         double targetRadius = nextState == IslandState.Expanded ? 24 : target.Height / 2.0;
 
@@ -359,28 +367,79 @@ public partial class MainWindow : Window
         WaveBar4.Height = 5 + 11 * Math.Abs(Math.Sin(_wavePhase + 2.7));
     }
 
+    private bool _isVinylSpinning;
+
+    private void UpdateVinylSpinAnimation(bool shouldSpin)
+    {
+        bool allowAnim = shouldSpin && !_telemetryService.Telemetry.UsePosterOnlyArt && PerformanceController.Instance.Mode != PerformanceMode.Potato;
+        if (allowAnim == _isVinylSpinning) return;
+        _isVinylSpinning = allowAnim;
+
+        if (allowAnim)
+        {
+            var animMini = new DoubleAnimation(MiniVinylRotate.Angle, MiniVinylRotate.Angle + 360, TimeSpan.FromSeconds(7))
+            {
+                RepeatBehavior = RepeatBehavior.Forever
+            };
+            var animDeck = new DoubleAnimation(DeckVinylRotate.Angle, DeckVinylRotate.Angle + 360, TimeSpan.FromSeconds(7))
+            {
+                RepeatBehavior = RepeatBehavior.Forever
+            };
+            MiniVinylRotate.BeginAnimation(RotateTransform.AngleProperty, animMini);
+            DeckVinylRotate.BeginAnimation(RotateTransform.AngleProperty, animDeck);
+        }
+        else
+        {
+            double miniAngle = MiniVinylRotate.Angle % 360;
+            double deckAngle = DeckVinylRotate.Angle % 360;
+            MiniVinylRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+            DeckVinylRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+            MiniVinylRotate.Angle = miniAngle;
+            DeckVinylRotate.Angle = deckAngle;
+        }
+    }
+
+    private static string FormatTrackTime(double seconds)
+    {
+        int s = Math.Max(0, (int)Math.Floor(seconds));
+        return $"{s / 60}:{s % 60:D2}";
+    }
+
+    private void UpdateElapsedTimeLabels()
+    {
+        if (!_mediaService.IsMediaActive) return;
+        double pos = _mediaService.State.IsPlaying
+            ? _basePosSeconds + Math.Max(0, (DateTime.UtcNow - _basePosTimestamp).TotalSeconds)
+            : _basePosSeconds;
+        if (_mediaService.State.DurationSeconds > 0)
+            pos = Math.Min(pos, _mediaService.State.DurationSeconds);
+        string formatted = FormatTrackTime(pos);
+        MiniElapsedText.Text = formatted;
+        DeckElapsedText.Text = formatted;
+    }
+
     // --- UI Refresh Handlers ---
 
     private void UpdateCompactPillText()
     {
         var t = _telemetryService.Telemetry;
+        IdleClockText.Text = DateTime.Now.ToString("HH:mm");
+
         if (_telemetryService.IsGameModeActive)
         {
-            // Substate 4: Game Mode Telemetry (No Idle Bar)
-            IdleCenterBar.Visibility = Visibility.Collapsed;
+            // Substate 4: Game Mode Telemetry Pill
+            IdleStripPanel.Visibility = Visibility.Collapsed;
             CompactLeftBadge.Visibility = Visibility.Collapsed;
             CompactGameStrip.Visibility = Visibility.Visible;
-            CompactGameFps.Text = $"{t.Fps} FPS";
-            CompactGameDetail.Text = $"CPU {t.CpuTemp}°C · GPU {t.GpuTemp}°C";
+            CompactGameFps.Text = t.Fps.ToString();
+            CompactGameDetail.Text = $"GPU {t.GpuUtil}% · CPU {t.CpuUsage}%";
         }
         else if (_timerService.IsTimerRunning || _timerService.IsStopwatchRunning)
         {
             // Substate 2: Timer / Stopwatch Running (Amber bar + Left badge)
             var amber = Color.FromRgb(0xFF, 0x9F, 0x0A);
             CompactGameStrip.Visibility = Visibility.Collapsed;
-            IdleCenterBar.Visibility = Visibility.Visible;
-            IdleCenterBar.Width = 38;
-            IdleCenterBar.Background = new SolidColorBrush(amber);
+            IdleStripPanel.Visibility = Visibility.Collapsed;
             CompactLeftBadge.Visibility = Visibility.Visible;
             CompactBadgeCircle.Background = new SolidColorBrush(Color.FromArgb(51, amber.R, amber.G, amber.B));
             CompactBadgeIcon.Data = (Geometry)FindResource("IconTimer");
@@ -393,9 +452,7 @@ public partial class MainWindow : Window
             // Substate 3: Privacy Indicator Active (Mic/Cam)
             var sensorColor = t.CamActive ? Color.FromRgb(0x4A, 0xDE, 0x80) : Color.FromRgb(0xFF, 0x9F, 0x0A);
             CompactGameStrip.Visibility = Visibility.Collapsed;
-            IdleCenterBar.Visibility = Visibility.Visible;
-            IdleCenterBar.Width = 38;
-            IdleCenterBar.Background = new SolidColorBrush(sensorColor);
+            IdleStripPanel.Visibility = Visibility.Collapsed;
             CompactLeftBadge.Visibility = Visibility.Visible;
             CompactBadgeCircle.Background = new SolidColorBrush(Color.FromArgb(51, sensorColor.R, sensorColor.G, sensorColor.B));
             CompactBadgeIcon.Data = (Geometry)FindResource(t.CamActive ? "IconCamera" : "IconVolumeHigh");
@@ -405,12 +462,12 @@ public partial class MainWindow : Window
         }
         else
         {
-            // Substate 0: Pure Idle Pill — Minimalist centered bar ONLY!
+            // Substate 0: Pure Idle Mode — Status dot + Minimal bar + Clock
             CompactGameStrip.Visibility = Visibility.Collapsed;
             CompactLeftBadge.Visibility = Visibility.Collapsed;
-            IdleCenterBar.Visibility = Visibility.Visible;
-            IdleCenterBar.Width = 46;
-            IdleCenterBar.Background = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB));
+            IdleStripPanel.Visibility = Visibility.Visible;
+            IdleCenterBar.Width = 52;
+            IdleCenterBar.Background = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
         }
     }
 
@@ -521,16 +578,15 @@ public partial class MainWindow : Window
         LyricsLinesPanel.Children.Clear();
         if (lyrics == null || lyrics.Lines.Count == 0)
         {
-            LyricsLinesPanel.Children.Add(new TextBlock
-            {
-                Text = _mediaService.IsMediaActive ? "No lyrics found for this track." : "Play any song to load live synced lyrics…",
-                Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
-                FontSize = 12.5,
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                Margin = new Thickness(0, 40, 0, 0)
-            });
+            LyricsEmptyState.Visibility = Visibility.Visible;
+            LyricsScrollViewer.Visibility = Visibility.Collapsed;
+            LyricsEmptyText.Text = _mediaService.IsMediaActive ? "No lyrics for this track" : "Play any song to load live synced lyrics…";
+            RetryLyricsBtn.Visibility = _mediaService.IsMediaActive ? Visibility.Visible : Visibility.Collapsed;
             return;
         }
+
+        LyricsEmptyState.Visibility = Visibility.Collapsed;
+        LyricsScrollViewer.Visibility = Visibility.Visible;
 
         for (int i = 0; i < lyrics.Lines.Count; i++)
         {
@@ -658,10 +714,14 @@ public partial class MainWindow : Window
         MiniTrackTitle.Text = media.Title;
         MiniTrackArtist.Text = media.Artist;
         MiniAlbumArt.Source = media.ThumbnailImage;
+        MiniPosterArt.Source = media.ThumbnailImage;
 
         DeckTrackTitle.Text = media.Title;
         DeckTrackArtist.Text = media.Artist;
         DeckAlbumArt.Source = media.ThumbnailImage;
+        DeckPosterArt.Source = media.ThumbnailImage;
+        LyricsAlbumArt.Source = media.ThumbnailImage;
+        LyricsPosterArt.Source = media.ThumbnailImage;
         PlayPauseIconPath.Data = (Geometry)FindResource(media.IsPlaying ? "IconPause" : "IconPlay");
         MockMediaBtn.Content = _mediaService.IsMockMode ? "Real" : "Mock";
 
@@ -672,6 +732,10 @@ public partial class MainWindow : Window
 
         _basePosSeconds = media.PositionSeconds;
         _basePosTimestamp = DateTime.UtcNow;
+        DeckTotalText.Text = FormatTrackTime(media.DurationSeconds);
+        UpdateElapsedTimeLabels();
+
+        UpdateVinylSpinAnimation(media.IsPlaying && (_currentState == IslandState.MediaCompact || _currentState == IslandState.Expanded));
 
         // Detect track skip/change -> play 3D flip + roll animation & fetch synced lyrics!
         string trackKey = $"{media.Title}|{media.Artist}";
@@ -716,9 +780,11 @@ public partial class MainWindow : Window
 
         int pct = muted ? 0 : (int)Math.Round(vol * 100);
         VolumeHudIcon.Data = (Geometry)FindResource(muted || pct == 0 ? "IconVolumeMute" : "IconVolumeHigh");
-        VolumeHudIcon.Fill = new SolidColorBrush(muted || pct == 0 ? Color.FromRgb(0xE5, 0x4D, 0x58) : Color.FromRgb(0x4E, 0xE4, 0xBA));
+        VolumeHudIcon.Fill = muted || pct == 0
+            ? new SolidColorBrush(Color.FromRgb(0xF4, 0x3F, 0x5E))
+            : (System.Windows.Media.Brush)Application.Current.Resources["ThemeAccentBrush"];
         VolumeHudText.Text = muted ? LocalizationService.Get("muted", _telemetryService.IsArabic) : $"{pct}%";
-        VolumeHudFill.Width = Math.Clamp(muted ? 0 : vol, 0, 1) * 180.0;
+        VolumeHudFill.Width = Math.Clamp(muted ? 0 : vol, 0, 1) * 176.0;
 
         _isVolumeHudActive = true;
         TransitionToState(_currentState);
@@ -796,11 +862,11 @@ public partial class MainWindow : Window
         double effective = _audioService.IsMuted ? 0.0 : _audioService.Volume;
         int pct = (int)Math.Round(effective * 100);
 
-        StripVolumeLabel.Text = LocalizationService.Get("volume", _telemetryService.IsArabic);
+        StripVolumeLabel.Text = _telemetryService.IsArabic ? LocalizationService.Get("volume", true) : "Vol";
         StripVolumePct.Text = _audioService.IsMuted ? LocalizationService.Get("muted", _telemetryService.IsArabic) : $"{pct}%";
         StripVolumeIcon.Data = (Geometry)FindResource(_audioService.IsMuted || pct == 0 ? "IconVolumeMute" : "IconVolumeHigh");
-        StripVolumeIcon.Fill = new SolidColorBrush(_audioService.IsMuted ? Color.FromRgb(0xE5, 0x4D, 0x58) : Color.FromRgb(0xE8, 0xEA, 0xED));
-        double stripW = StripVolumeBorder.ActualWidth > 0 ? StripVolumeBorder.ActualWidth : 170;
+        StripVolumeIcon.Fill = new SolidColorBrush(_audioService.IsMuted ? Color.FromRgb(0xF4, 0x3F, 0x58) : Color.FromRgb(0x10, 0xB9, 0x81));
+        double stripW = StripVolumeBorder.ActualWidth > 0 ? StripVolumeBorder.ActualWidth : 98;
         StripVolumeFill.Width = stripW * effective;
 
         SoundMasterPercent.Text = _audioService.IsMuted ? "0%" : $"{pct}%";
@@ -925,20 +991,26 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool _lastGameModeActive;
+
     private void RefreshTelemetryUi()
     {
         var t = _telemetryService.Telemetry;
         bool ar = t.IsArabic;
+        bool gameModeChanged = _telemetryService.IsGameModeActive != _lastGameModeActive;
+        _lastGameModeActive = _telemetryService.IsGameModeActive;
 
         RootContent.FlowDirection = ar ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-        GameModeBtn.Content = LocalizationService.Get("gameModeAuto", ar);
-        GameModeBtn.BorderBrush = new SolidColorBrush(t.IsFullscreenGame ? Color.FromRgb(0x4A, 0xDE, 0x80) : Color.FromRgb(0x26, 0x2B, 0x33));
+        GameModeSettingsSwitch.IsChecked = _telemetryService.IsGameModeActive;
+        GameModeStatusText.Text = _telemetryService.IsGameModeActive
+            ? "Active · Compact FPS pill & silenced toasts"
+            : "Off · Standard Idle / Activity pill";
         NowPlayingHeader.Text = LocalizationService.Get("nowPlaying", ar);
         PerfHeaderText.Text = LocalizationService.Get("performance", ar);
         LanguageToggleBtn.Content = $"{LocalizationService.Get("interfaceLang", ar)}: {LocalizationService.Get("langCode", ar)}";
 
-        TelemetryFpsText.Text = $"{t.Fps} FPS";
-        TelemetryDetailText.Text = $"CPU {t.CpuTemp}°C ({t.CpuUsage}%) · GPU {t.GpuTemp}°C · {t.GpuUtil}%";
+        TelemetryFpsText.Text = t.Fps.ToString();
+        TelemetryDetailText.Text = $"GPU {t.GpuUtil}% ({t.GpuTemp}°C) · CPU {t.CpuUsage}% ({t.CpuTemp}°C)";
 
         // Sync Minimized Pill Lyrics toggle switches
         bool showMini = t.ShowMiniPillLyrics;
@@ -951,7 +1023,15 @@ public partial class MainWindow : Window
             MediaIdleBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.85, TimeSpan.FromMilliseconds(200)));
         }
 
+        // Sync Media Artwork Style (Vinyl Disc vs Poster Only)
+        ApplyArtworkStyle(t.UsePosterOnlyArt);
+
         UpdateCompactPillText();
+
+        if (gameModeChanged && _currentState is IslandState.Compact or IslandState.MediaCompact)
+        {
+            TransitionToState(DetermineCollapsedState());
+        }
     }
 
     private void RefreshTimerUi()
@@ -1020,20 +1100,22 @@ public partial class MainWindow : Window
         ActiveThemeText.Text = $"Active: {theme.ThemeName}";
 
         bool useAdaptive = theme.AdaptiveColors.Enabled && _mediaService.IsMediaActive;
-        Color activeAccent = useAdaptive ? _mediaService.State.PosterColor : staticAccent;
-        Color surfaceTint = BlendColor(Color.FromRgb(0x14, 0x18, 0x1E), activeAccent, 0.08);
-        Color borderTint = BlendColor(Color.FromRgb(0x26, 0x2B, 0x33), activeAccent, 0.22);
+        Color rawAccent = useAdaptive ? _mediaService.State.PosterColor : staticAccent;
+        // Soften overly saturated / harsh album colors so buttons & fills stay Matte Obsidian stealth
+        Color activeAccent = useAdaptive ? BlendColor(rawAccent, Color.FromRgb(0x94, 0xA3, 0xB8), 0.22) : staticAccent;
+        Color surfaceTint = BlendColor(Color.FromRgb(0x16, 0x1A, 0x21), activeAccent, 0.05);
+        Color borderTint = BlendColor(Color.FromRgb(0x28, 0x2E, 0x38), activeAccent, 0.14);
 
         // Compute readable foreground on accent buttons & switches
         double lum = (0.299 * activeAccent.R + 0.587 * activeAccent.G + 0.114 * activeAccent.B) / 255.0;
-        Color accentText = lum > 0.55 ? Color.FromRgb(0x04, 0x20, 0x1C) : Color.FromRgb(0xFF, 0xFF, 0xFF);
+        Color accentText = lum > 0.58 ? Color.FromRgb(0x0C, 0x0E, 0x11) : Color.FromRgb(0xFF, 0xFF, 0xFF);
 
         // Update global DynamicResources so EVERY switch, button, slider, volume bar, and scrollbar takes the active theme!
         var res = Application.Current.Resources;
         res["ThemeAccentBrush"] = new SolidColorBrush(activeAccent);
         res["ThemeAccentTextBrush"] = new SolidColorBrush(accentText);
-        res["ThemeAccentSoftBrush"] = new SolidColorBrush(Color.FromArgb(46, activeAccent.R, activeAccent.G, activeAccent.B));
-        res["ThemeAccentBorderBrush"] = new SolidColorBrush(Color.FromArgb(115, activeAccent.R, activeAccent.G, activeAccent.B));
+        res["ThemeAccentSoftBrush"] = new SolidColorBrush(Color.FromArgb(24, activeAccent.R, activeAccent.G, activeAccent.B));
+        res["ThemeAccentBorderBrush"] = new SolidColorBrush(Color.FromArgb(72, activeAccent.R, activeAccent.G, activeAccent.B));
         res["ThemeSurfaceBrush"] = new SolidColorBrush(surfaceTint);
         res["ThemeBorderBrush"] = new SolidColorBrush(borderTint);
 
@@ -1043,8 +1125,8 @@ public partial class MainWindow : Window
             var primary = _mediaService.State.PosterColor;
             var secondary = _mediaService.State.SecondaryPosterColor;
 
-            var tone1 = BlendColor(baseBg, primary, 0.34 * intensity);
-            var tone2 = BlendColor(baseBg, secondary, 0.24 * intensity);
+            var tone1 = BlendColor(baseBg, activeAccent, 0.16 * intensity);
+            var tone2 = BlendColor(baseBg, secondary, 0.10 * intensity);
 
             IslandCapsule.Background = new LinearGradientBrush(
                 Color.FromArgb(alpha, tone1.R, tone1.G, tone1.B),
@@ -1052,7 +1134,7 @@ public partial class MainWindow : Window
                 new System.Windows.Point(0, 0),
                 new System.Windows.Point(1, 1));
 
-            IslandCapsule.BorderBrush = new SolidColorBrush(Color.FromArgb(145, primary.R, primary.G, primary.B));
+            IslandCapsule.BorderBrush = new SolidColorBrush(Color.FromArgb(72, activeAccent.R, activeAccent.G, activeAccent.B));
         }
         else
         {
@@ -1068,6 +1150,120 @@ public partial class MainWindow : Window
         MediaIdleBar.Background = waveBrush;
         TimerBigText.Foreground = waveBrush;
         SwSubText.Foreground = waveBrush;
+
+        RebuildThemesWidgetGrid();
+    }
+
+    private void RebuildThemesWidgetGrid()
+    {
+        ThemesWidgetGrid.Children.Clear();
+        var active = ThemePackageService.Instance.ActiveTheme;
+
+        foreach (var item in ThemePackageService.Instance.InstalledThemes)
+        {
+            var theme = item;
+            bool isSelected = string.Equals(theme.BasePath, active.BasePath, StringComparison.OrdinalIgnoreCase);
+            var bgCol = DynamicIslandThemeModel.ParseHex(theme.IslandConfig.BackgroundHex, Color.FromRgb(0x12, 0x15, 0x1A));
+            var accCol = DynamicIslandThemeModel.ParseHex(theme.IslandConfig.AccentHex, Color.FromRgb(0xF4, 0x3F, 0x5E));
+
+            var card = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x0E, 0x11, 0x16)),
+                BorderBrush = isSelected
+                    ? new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81))
+                    : new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)),
+                BorderThickness = new Thickness(isSelected ? 1.5 : 1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(8, 7, 8, 7),
+                Margin = new Thickness(3),
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+
+            var stack = new StackPanel();
+
+            // Mini Island Pill Preview inside each Theme Widget
+            var miniPill = new Border
+            {
+                Height = 20,
+                CornerRadius = new CornerRadius(10),
+                Background = new SolidColorBrush(bgCol),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, accCol.R, accCol.G, accCol.B)),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(6, 0, 6, 0),
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            var pillRow = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+            var dot = new System.Windows.Shapes.Ellipse
+            {
+                Width = 7,
+                Height = 7,
+                Fill = new SolidColorBrush(accCol),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(dot, Dock.Left);
+            var bar = new Border
+            {
+                Height = 3,
+                CornerRadius = new CornerRadius(1.5),
+                Background = new SolidColorBrush(Color.FromArgb(0x99, accCol.R, accCol.G, accCol.B)),
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            pillRow.Children.Add(dot);
+            pillRow.Children.Add(bar);
+            miniPill.Child = pillRow;
+
+            var nameRow = new DockPanel();
+            var nameTxt = new TextBlock
+            {
+                Text = theme.ThemeName,
+                Foreground = new SolidColorBrush(isSelected ? Color.FromRgb(0xF1, 0xF5, 0xF9) : Color.FromRgb(0xCB, 0xD5, 0xE1)),
+                FontSize = 10,
+                FontWeight = isSelected ? FontWeights.Bold : FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            if (isSelected)
+            {
+                var activeDot = new System.Windows.Shapes.Ellipse
+                {
+                    Width = 5.5,
+                    Height = 5.5,
+                    Fill = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)),
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(4, 0, 0, 0)
+                };
+                DockPanel.SetDock(activeDot, Dock.Right);
+                nameRow.Children.Add(activeDot);
+            }
+            nameRow.Children.Add(nameTxt);
+
+            stack.Children.Add(miniPill);
+            stack.Children.Add(nameRow);
+            card.Child = stack;
+
+            card.MouseLeftButtonUp += (_, _) => ThemePackageService.Instance.SetActiveTheme(theme);
+            ThemesWidgetGrid.Children.Add(card);
+        }
+    }
+
+    private void ApplyArtworkStyle(bool posterOnly)
+    {
+        MiniVinylContainer.Visibility = posterOnly ? Visibility.Collapsed : Visibility.Visible;
+        MiniPosterContainer.Visibility = posterOnly ? Visibility.Visible : Visibility.Collapsed;
+        DeckVinylContainer.Visibility = posterOnly ? Visibility.Collapsed : Visibility.Visible;
+        DeckPosterContainer.Visibility = posterOnly ? Visibility.Visible : Visibility.Collapsed;
+        LyricsVinylContainer.Visibility = posterOnly ? Visibility.Collapsed : Visibility.Visible;
+        LyricsPosterContainer.Visibility = posterOnly ? Visibility.Visible : Visibility.Collapsed;
+
+        ArtStyleVinylBtn.Style = (Style)FindResource(posterOnly ? "PillButton" : "AccentButton");
+        ArtStylePosterBtn.Style = (Style)FindResource(posterOnly ? "AccentButton" : "PillButton");
+        ArtStyleDescText.Text = posterOnly
+            ? "Clean rounded album cover poster only"
+            : "Spinning vinyl disc with photo center";
+
+        UpdateVinylSpinAnimation(!posterOnly && _mediaService.State.IsPlaying && (_currentState == IslandState.MediaCompact || _currentState == IslandState.Expanded));
     }
 
     private void ApplyPerformanceMode()
@@ -1079,12 +1275,13 @@ public partial class MainWindow : Window
         PerfMidBtn.Style = (Style)FindResource(mode == PerformanceMode.Mid ? "AccentButton" : "PillButton");
         PerfHighBtn.Style = (Style)FindResource(mode == PerformanceMode.HighEnd ? "AccentButton" : "PillButton");
 
-        (HeaderPerfText.Text, PerfModeDescText.Text) = mode switch
+        PerfModeDescText.Text = mode switch
         {
-            PerformanceMode.Potato => ("Potato", "Active: Potato · Ultra-Light (0% GPU effects, 10Hz poll)"),
-            PerformanceMode.HighEnd => ("High-End", "Active: High-End · 120Hz+ fluid animations & shadows"),
-            _ => ("Balanced", "Active: Balanced · Smooth 60Hz animations & low CPU")
+            PerformanceMode.Potato => "Active: Potato · Ultra-Light (0% GPU effects, 10Hz poll)",
+            PerformanceMode.HighEnd => "Active: High-End · 120Hz+ fluid animations & shadows",
+            _ => "Active: Balanced · Smooth 60Hz animations & low CPU"
         };
+        UpdateVinylSpinAnimation(_mediaService.State.IsPlaying && (_currentState == IslandState.MediaCompact || _currentState == IslandState.Expanded));
     }
 
     private void ShowDeckTab(int index)
@@ -1144,6 +1341,34 @@ public partial class MainWindow : Window
     }
 
     private void OpenSettingsBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(4);
+
+    private void SettingsNavBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button clicked || !int.TryParse(clicked.Tag?.ToString(), out int idx)) return;
+
+        var navBtns = new[] { NavPerfBtn, NavThemeBtn, NavPillBtn, NavNotifBtn, NavLangBtn };
+        var navDots = new[] { NavPerfDot, NavThemeDot, NavPillDot, NavNotifDot, NavLangDot };
+        var sections = new[] { SettingsSecPerf, SettingsSecTheme, SettingsSecPill, SettingsSecNotif, SettingsSecLang };
+
+        var activeBg = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+        var activeDot = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+        var activeFg = new SolidColorBrush(Color.FromRgb(0xF1, 0xF5, 0xF9));
+        var mutedFg = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
+
+        for (int i = 0; i < navBtns.Length; i++)
+        {
+            bool active = i == idx;
+            navBtns[i].Background = active ? activeBg : Brushes.Transparent;
+            navDots[i].Fill = active ? activeDot : Brushes.Transparent;
+            sections[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+
+            if (navBtns[i].Content is StackPanel sp && sp.Children.Count > 1 && sp.Children[1] is TextBlock tb)
+            {
+                tb.Foreground = active ? activeFg : mutedFg;
+                tb.FontWeight = active ? FontWeights.SemiBold : FontWeights.Medium;
+            }
+        }
+    }
     private void CollapseBtn_Click(object sender, RoutedEventArgs e) => CollapseDeck();
     private void BackToHomeBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(0);
     private void OpenSoundTabBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(1);
@@ -1223,6 +1448,8 @@ public partial class MainWindow : Window
     }
 
     private void ImportThemeBtn_Click(object sender, RoutedEventArgs e) => ThemePackageService.Instance.PickAndImportTheme();
+    private void ArtStyleVinylBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.SetPosterOnlyArt(false);
+    private void ArtStylePosterBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.SetPosterOnlyArt(true);
     private void PerfModeBtn_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && Enum.TryParse<PerformanceMode>(btn.Tag?.ToString(), out var mode))
@@ -1230,6 +1457,13 @@ public partial class MainWindow : Window
     }
     private void ToggleWhatsAppBannerBtn_Click(object sender, RoutedEventArgs e) => _whatsAppService.ToggleSystemBanner();
     private void ToggleMiniLyricsBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.ToggleMiniPillLyrics();
+    private async void RetryLyricsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_mediaService.IsMediaActive) return;
+        RetryLyricsBtn.Content = "Searching…";
+        await _lyricsService.LoadLyricsForTrackAsync(_mediaService.State.Title, _mediaService.State.Artist, _mediaService.State.Album);
+        RetryLyricsBtn.Content = "Search again";
+    }
     private void LanguageToggleBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.ToggleLanguage();
     private void ExitAppBtn_Click(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
 }

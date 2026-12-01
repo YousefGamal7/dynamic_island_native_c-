@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dynamic Notch — Theme Studio (.ditheme Builder)</title>
+  <style>
+    :root {
+      --canvas: #0c0e11;
+      --surface: #12151a;
+      --card: rgba(22, 26, 33, 0.85);
+      --border: rgba(255, 255, 255, 0.10);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --ok: #10b981;
+
+      /* Live preview theme variables */
+      --t-bg: #12151a;
+      --t-bg-rgba: rgba(18, 21, 26, 0.95);
+      --t-accent: #f43f5e;
+      --t-accent-soft: rgba(244, 63, 94, 0.12);
+      --t-accent-border: rgba(244, 63, 94, 0.35);
+      --t-accent-text: #ffffff;
+      --t-text: #f1f5f9;
+      --t-radius: 22px;
+      --t-idle-h: 38px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--canvas);
+      color: var(--text);
+      font-family: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+      min-height: 100vh;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(12, 14, 17, 0.88);
+      backdrop-filter: blur(20px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: var(--card); border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .brand h1 { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+    .brand p { font-size: 11.5px; color: var(--muted); }
+
+    .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      padding: 8px 14px; border-radius: 10px; font-size: 12px; font-weight: 600;
+      cursor: pointer; border: 1px solid var(--border); background: var(--card);
+      color: var(--text); transition: all 0.16s ease; font-family: inherit;
+    }
+    .btn:hover { border-color: rgba(255,255,255,0.22); background: rgba(255,255,255,0.08); }
+    .btn-primary {
+      background: var(--t-accent); color: var(--t-accent-text); border-color: transparent;
+    }
+    .btn-primary:hover { filter: brightness(1.08); background: var(--t-accent); }
+
+    /* Main Workspace Layout */
+    .layout {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 24px 28px 40px;
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 1024px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    /* Controls Sidebar */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+    }
+    .section-title {
+      font-size: 11px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.08em; color: var(--muted); margin-bottom: 10px;
+    }
+    .group { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+    .group:last-child { padding-bottom: 0; margin-bottom: 0; border-bottom: none; }
+
+    /* Preset Theme Widget Grid */
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .preset-card {
+      background: #0e1116;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 8px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      text-align: left;
+    }
+    .preset-card:hover { border-color: rgba(255,255,255,0.24); }
+    .preset-card.active { border-color: var(--ok); box-shadow: 0 0 0 1px rgba(16,185,129,0.25); }
+    .preset-pill {
+      height: 18px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.14);
+      display: flex; align-items: center; gap: 6px; padding: 0 6px; margin-bottom: 6px;
+    }
+    .preset-dot { width: 6px; height: 6px; border-radius: 50%; shrink: 0; }
+    .preset-bar { flex: 1; height: 3px; border-radius: 99px; opacity: 0.7; }
+    .preset-name {
+      font-size: 10.5px; font-weight: 600; color: #e2e8f0;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Form Controls */
+    .field { margin-bottom: 12px; }
+    .field:last-child { margin-bottom: 0; }
+    .field-label {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 500; color: #cbd5e1; margin-bottom: 6px;
+    }
+    .field-val { font-family: 'Consolas', monospace; font-size: 11px; color: var(--muted); }
+    .text-input {
+      width: 100%; background: #0c0e11; border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 11px; color: var(--text);
+      font-size: 12.5px; outline: none; font-family: inherit;
+    }
+    .text-input:focus { border-color: var(--t-accent); }
+
+    .color-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .color-box {
+      background: #0c0e11; border: 1px solid var(--border); border-radius: 10px;
+      padding: 7px 8px; display: flex; flex-direction: column; gap: 5px;
+    }
+    .color-box span { font-size: 10px; color: var(--muted); font-weight: 600; }
+    .color-row { display: flex; align-items: center; gap: 6px; }
+    .color-row input[type="color"] {
+      width: 22px; height: 22px; border: none; background: transparent; cursor: pointer; padding: 0;
+    }
+    .color-row input[type="text"] {
+      width: 100%; background: transparent; border: none; color: #e2e8f0;
+      font-family: 'Consolas', monospace; font-size: 11px; outline: none;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 4px;
+      border-radius: 99px; background: rgba(255,255,255,0.12); outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 13px; height: 13px;
+      border-radius: 50%; background: var(--t-accent); border: 2px solid #fff; cursor: pointer;
+    }
+
+    /* Segmented Control */
+    .segmented {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+      background: #0c0e11; border: 1px solid var(--border); border-radius: 10px; padding: 3px;
+    }
+    .seg-btn {
+      padding: 6px 10px; border-radius: 7px; border: none; background: transparent;
+      color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer; font-family: inherit;
+      transition: all 0.15s ease;
+    }
+    .seg-btn.active { background: var(--t-accent); color: var(--t-accent-text); }
+
+    /* Toggle Switch */
+    .switch-row {
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .switch {
+      width: 36px; height: 20px; border-radius: 99px; background: #272e3a;
+      padding: 2px; cursor: pointer; transition: background 0.2s; border: none;
+      display: flex; align-items: center;
+    }
+    .switch.on { background: var(--t-accent); }
+    .switch-thumb {
+      width: 16px; height: 16px; border-radius: 50%; background: #fff;
+      transition: transform 0.2s;
+    }
+    .switch.on .switch-thumb { transform: translateX(16px); }
+
+    /* Right Live Preview Stage */
+    .stage {
+      display: flex; flex-direction: column; gap: 20px;
+    }
+    .stage-canvas {
+      background:
+        radial-gradient(circle at 20% 10%, rgba(255,255,255,0.03), transparent 45%),
+        radial-gradient(circle at 80% 90%, rgba(16,185,129,0.04), transparent 45%),
+        #090b0e;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      position: relative;
+      overflow: hidden;
+    }
+    .stage-label {
+      font-family: 'Consolas', monospace; font-size: 10.5px;
+      text-transform: uppercase; letter-spacing: 0.1em; color: #64748b;
+    }
+
+    /* Live Theme Capsule Base */
+    .island-capsule {
+      background: var(--t-bg-rgba);
+      border: 1px solid var(--t-accent-border);
+      color: var(--t-text);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72);
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    /* Collapsed Pills Row */
+    .pills-row {
+      display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px;
+    }
+    .pill-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .pill-idle {
+      height: var(--t-idle-h); min-height: 34px; padding: 0 16px; border-radius: 999px;
+      display: flex; align-items: center; gap: 12px;
+    }
+    .pill-activity {
+      height: 46px; padding: 0 12px 0 8px; border-radius: 999px;
+      display: flex; align-items: center; gap: 10px; cursor: pointer;
+    }
+    .pill-game {
+      height: 42px; padding: 0 12px; border-radius: 999px;
+      display: flex; align-items: center; gap: 10px;
+    }
+
+    /* Vinyl Spin + EQ Bars */
+    @keyframes spinVinyl { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .vinyl-spin { animation: spinVinyl 7s linear infinite; }
+    .paused .vinyl-spin { animation-play-state: paused; }
+    @keyframes eqAnim { 0%, 100% { height: 4px; } 50% { height: 14px; } }
+    .eq { display: flex; align-items: center; gap: 2.5px; height: 16px; }
+    .eq span {
+      width: 2.5px; border-radius: 99px; background: var(--t-accent);
+      animation: eqAnim 0.9s ease-in-out infinite;
+    }
+    .paused .eq span { animation: none; height: 3px !important; opacity: 0.45; }
+
+    /* Expanded Main HUD Preview */
+    .hud-expanded {
+      width: 100%;
+      max-width: 660px;
+      border-radius: var(--t-radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .hud-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .hud-icon-btn {
+      width: 28px; height: 28px; border-radius: 14px;
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+      color: #cbd5e1; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .hud-bento {
+      display: grid; grid-template-columns: 56fr 44fr; gap: 8px;
+    }
+    @media (max-width: 640px) { .hud-bento { grid-template-columns: 1fr; } }
+    .hud-card {
+      background: rgba(22, 26, 33, 0.78);
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 16px;
+      padding: 12px;
+    }
+    .hud-quick-row {
+      display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px;
+    }
+    .hud-tile {
+      height: 50px; border-radius: 12px;
+      background: rgba(22, 26, 33, 0.78);
+      border: 1px solid rgba(255,255,255,0.09);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      font-size: 9.5px; font-weight: 600; color: #94a3b8; position: relative; overflow: hidden;
+    }
+    .hud-tile-fill {
+      position: absolute; left: 0; top: 0; bottom: 0; width: 68%;
+      background: var(--t-accent-soft); border-radius: 11px;
+    }
+    .hud-tile > * { position: relative; z-index: 1; }
+
+    /* Poster Only Preview */
+    .poster-box {
+      border-radius: 12px; overflow: hidden; position: relative;
+      background: linear-gradient(135deg, #1e1b4b, #881337 55%, #fb7185);
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    /* JSON Inspector */
+    .json-box {
+      background: #0a0c10; border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; font-family: 'Consolas', monospace; font-size: 11.5px;
+      color: #cbd5e1; white-space: pre; overflow-x: auto; max-height: 220px;
+    }
+
+    .toast {
+      position: fixed; bottom: 20px; right: 20px;
+      background: #12151a; border: 1px solid var(--ok); color: #e2e8f0;
+      padding: 10px 16px; border-radius: 12px; font-size: 12px; font-weight: 600;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.6);
+      opacity: 0; transform: translateY(8px); transition: all 0.2s ease; pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2">
+          <rect x="3" y="7" width="18" height="10" rx="5"/>
+          <circle cx="9" cy="12" r="1.5" fill="#10b981"/>
+          <line x1="13" y1="12" x2="17" y2="12" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Dynamic Notch — Theme Studio</h1>
+        <p>Design &amp; export native <code>.ditheme</code> packages for Windows Dynamic Island</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <input type="file" id="importFile" accept=".ditheme,.zip,.json" hidden onchange="handleImportFile(event)" />
+      <button class="btn" onclick="document.getElementById('importFile').click()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        Import .ditheme
+      </button>
+      <button class="btn" onclick="copyManifest()">Copy JSON</button>
+      <button class="btn btn-primary" onclick="downloadDitheme()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download .ditheme
+      </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left Customizer Controls -->
+    <aside class="panel">
+      <!-- Presets -->
+      <div class="group">
+        <div class="section-title">Theme Presets</div>
+        <div class="preset-grid" id="presetGrid"></div>
+      </div>
+
+      <!-- Identity & Colors -->
+      <div class="group">
+        <div class="section-title">Identity &amp; Palette</div>
+        <div class="field">
+          <div class="field-label"><span>Theme Name</span></div>
+          <input id="inpName" class="text-input" type="text" value="Matte Obsidian Stealth" oninput="syncFromInputs()" />
+        </div>
+        <div class="color-grid">
+          <div class="color-box">
+            <span>Background</span>
+            <div class="color-row">
+              <input id="colBg" type="color" value="#12151a" oninput="syncColor('Bg', this.value)" />
+              <input id="hexBg" type="text" value="#12151A" oninput="syncHex('Bg', this.value)" />
+            </div>
+          </div>
+          <div class="color-box">
+            <span>Accent</span>
+            <div class="color-row">
+              <input id="colAcc" type="color" value="#f43f5e" oninput="syncColor('Acc', this.value)" />
+              <input id="hexAcc" type="text" value="#F43F5E" oninput="syncHex('Acc', this.value)" />
+            </div>
+          </div>
+          <div class="color-box">
+            <span>Text</span>
+            <div class="color-row">
+              <input id="colTxt" type="color" value="#f1f5f9" oninput="syncColor('Txt', this.value)" />
+              <input id="hexTxt" type="text" value="#F1F5F9" oninput="syncHex('Txt', this.value)" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Geometry & Glass -->
+      <div class="group">
+        <div class="section-title">Geometry &amp; Opacity</div>
+        <div class="field">
+          <div class="field-label"><span>Capsule Opacity</span><span class="field-val" id="valOpacity">95%</span></div>
+          <input id="rngOpacity" type="range" min="0.75" max="1" step="0.01" value="0.95" oninput="syncFromInputs()" />
+        </div>
+        <div class="field">
+          <div class="field-label"><span>Border Radius</span><span class="field-val" id="valRadius">22px</span></div>
+          <input id="rngRadius" type="range" min="12" max="28" step="1" value="22" oninput="syncFromInputs()" />
+        </div>
+        <div class="field">
+          <div class="field-label"><span>Idle Pill Height</span><span class="field-val" id="valIdleH">38px</span></div>
+          <input id="rngIdleH" type="range" min="34" max="48" step="1" value="38" oninput="syncFromInputs()" />
+        </div>
+        <div class="field">
+          <div class="field-label"><span>Expanded Height</span><span class="field-val" id="valExpH">334px</span></div>
+          <input id="rngExpH" type="range" min="290" max="360" step="2" value="334" oninput="syncFromInputs()" />
+        </div>
+      </div>
+
+      <!-- Adaptive Album Art Colors -->
+      <div class="group">
+        <div class="section-title">Adaptive Album Art Colors</div>
+        <div class="field switch-row">
+          <span style="font-size:12px;color:#cbd5e1;font-weight:500;">Sync with Now Playing Art</span>
+          <button id="swAdaptive" class="switch on" onclick="toggleAdaptive()"><span class="switch-thumb"></span></button>
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <div class="field-label"><span>Adaptive Tint Intensity</span><span class="field-val" id="valIntensity">70%</span></div>
+          <input id="rngIntensity" type="range" min="0.2" max="1" step="0.05" value="0.70" oninput="syncFromInputs()" />
+        </div>
+      </div>
+
+      <!-- Preview Options -->
+      <div class="group">
+        <div class="section-title">Live Preview Options</div>
+        <div class="field">
+          <div class="field-label"><span>Artwork Style</span></div>
+          <div class="segmented">
+            <button id="btnVinyl" class="seg-btn active" onclick="setArtStyle(false)">Vinyl Disc</button>
+            <button id="btnPoster" class="seg-btn" onclick="setArtStyle(true)">Poster Only</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Right Live Preview Stage -->
+    <section class="stage" id="previewStage">
+      <div class="stage-canvas">
+        <div class="stage-label">Live Desktop Preview · Click Activity Pill or Play Button to Toggle Playback</div>
+
+        <!-- 1. Collapsed Pills (Idle, Activity, Game) -->
+        <div class="pills-row">
+          <!-- Idle -->
+          <div class="pill-wrap">
+            <span class="stage-label">Idle</span>
+            <div class="island-capsule pill-idle">
+              <span style="width:6px;height:6px;border-radius:50%;background:#64748b;"></span>
+              <span style="width:48px;height:3px;border-radius:99px;background:rgba(255,255,255,0.18);"></span>
+              <span style="font-family:Consolas,monospace;font-size:11px;color:#94a3b8;">23:31</span>
+            </div>
+          </div>
+
+          <!-- Activity -->
+          <div class="pill-wrap">
+            <span class="stage-label">Activity</span>
+            <div class="island-capsule pill-activity" onclick="togglePlay()">
+              <!-- Mini Vinyl -->
+              <svg id="miniVinyl" class="vinyl-spin" width="32" height="32" viewBox="0 0 64 64">
+                <defs>
+                  <clipPath id="cMini"><circle cx="32" cy="32" r="14"/></clipPath>
+                  <linearGradient id="gArt" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#1e1b4b"/><stop offset="52%" stop-color="#881337"/><stop offset="100%" stop-color="#fb7185"/>
+                  </linearGradient>
+                </defs>
+                <circle cx="32" cy="32" r="30" fill="#0d0f12" stroke="#2a2f38" stroke-width="1.5"/>
+                <circle cx="32" cy="32" r="24" fill="none" stroke="#1e232b" stroke-width="1"/>
+                <circle cx="32" cy="32" r="19" fill="none" stroke="#222730" stroke-width="1"/>
+                <g clip-path="url(#cMini)">
+                  <rect x="18" y="18" width="28" height="28" fill="url(#gArt)"/>
+                  <circle cx="37" cy="26" r="5" fill="#fef3c7"/>
+                  <path d="M18 38 Q28 32 46 35 L46 46 L18 46 Z" fill="#090d16"/>
+                </g>
+                <circle cx="32" cy="32" r="14" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="0.9"/>
+                <circle cx="32" cy="32" r="2.6" fill="#0c0e11"/>
+              </svg>
+              <!-- Mini Poster Only -->
+              <div id="miniPoster" class="poster-box" style="width:30px;height:30px;border-radius:8px;display:none;">
+                <svg width="30" height="30" viewBox="0 0 40 40">
+                  <rect width="40" height="40" fill="url(#gArt)"/>
+                  <circle cx="27" cy="14" r="6" fill="#fef3c7"/>
+                  <path d="M0 30 Q18 22 40 27 L40 40 L0 40 Z" fill="#090d16"/>
+                </svg>
+              </div>
+              <span style="font-size:11.5px;font-weight:600;max-width:105px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">ديدي • Mondscene</span>
+              <div class="eq">
+                <span style="animation-delay:0s"></span>
+                <span style="animation-delay:0.2s"></span>
+                <span style="animation-delay:0.4s"></span>
+                <span style="animation-delay:0.15s"></span>
+              </div>
+              <span style="width:1px;height:14px;background:rgba(255,255,255,0.12);"></span>
+              <span style="font-family:Consolas,monospace;font-size:11px;font-weight:600;">1:12</span>
+            </div>
+          </div>
+
+          <!-- Game Mode -->
+          <div class="pill-wrap">
+            <span class="stage-label">Game Mode</span>
+            <div class="island-capsule pill-game">
+              <span style="display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:6px;background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.35);color:#34d399;font-size:9.5px;font-weight:700;">
+                <span style="width:5px;height:5px;border-radius:50%;background:#10b981;"></span>GAME
+              </span>
+              <span style="font-family:Consolas,monospace;font-size:11.5px;font-weight:700;">165 <span style="color:#10b981;font-size:9.5px;">FPS</span></span>
+              <span style="width:1px;height:12px;background:rgba(255,255,255,0.12);"></span>
+              <span style="font-family:Consolas,monospace;font-size:10.5px;color:#94a3b8;">GPU 14% · CPU 24%</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Expanded Main HUD -->
+        <div class="island-capsule hud-expanded">
+          <!-- Minimal Header -->
+          <div class="hud-header">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span style="width:7px;height:7px;border-radius:50%;background:#10b981;"></span>
+              <span style="font-size:12px;font-weight:600;">Dynamic Notch</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="hud-icon-btn" title="Settings">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+              </span>
+              <span class="hud-icon-btn" title="Move">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></svg>
+              </span>
+              <span class="hud-icon-btn" title="Collapse">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 15l-6-6-6 6"/></svg>
+              </span>
+            </div>
+          </div>
+
+          <!-- 2-Column Bento -->
+          <div class="hud-bento">
+            <!-- Media Player Card -->
+            <div class="hud-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;">
+                <span style="font-size:9.5px;font-weight:700;letter-spacing:0.06em;color:#94a3b8;">NOW PLAYING</span>
+                <span style="font-size:9.5px;font-weight:700;color:var(--t-accent);padding:2px 8px;border-radius:99px;background:var(--t-accent-soft);border:1px solid var(--t-accent-border);">Lyrics</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:12px;">
+                <!-- Deck Vinyl -->
+                <svg id="deckVinyl" class="vinyl-spin" width="64" height="64" viewBox="0 0 100 100" style="flex-shrink:0;">
+                  <defs><clipPath id="cDeck"><circle cx="50" cy="50" r="23"/></clipPath></defs>
+                  <circle cx="50" cy="50" r="47" fill="#0d0f13" stroke="#2c323c" stroke-width="1.5"/>
+                  <circle cx="50" cy="50" r="41" fill="none" stroke="#1d222a" stroke-width="1"/>
+                  <circle cx="50" cy="50" r="35" fill="none" stroke="#232934" stroke-width="1"/>
+                  <circle cx="50" cy="50" r="29" fill="none" stroke="#1b2028" stroke-width="1"/>
+                  <g clip-path="url(#cDeck)">
+                    <rect x="27" y="27" width="46" height="46" fill="url(#gArt)"/>
+                    <circle cx="58" cy="40" r="6.2" fill="#fef3c7"/>
+                    <path d="M27 59 Q43 52 73 56 L73 73 L27 73 Z" fill="#090d16"/>
+                  </g>
+                  <circle cx="50" cy="50" r="23" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+                  <circle cx="50" cy="50" r="4" fill="#0c0e11"/>
+                </svg>
+                <!-- Deck Poster Only -->
+                <div id="deckPoster" class="poster-box" style="width:62px;height:62px;flex-shrink:0;display:none;">
+                  <svg width="62" height="62" viewBox="0 0 64 64">
+                    <rect width="64" height="64" fill="url(#gArt)"/>
+                    <circle cx="44" cy="22" r="9" fill="#fef3c7"/>
+                    <path d="M0 46 Q26 36 64 42 L64 64 L0 64 Z" fill="#090d16"/>
+                  </svg>
+                </div>
+                <div style="min-width:0;flex:1;">
+                  <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">ديدي • Mondscene</div>
+                  <div style="font-size:10.5px;color:#94a3b8;margin-top:2px;">Anghami · Hi-Fi</div>
+                </div>
+              </div>
+              <div>
+                <div style="height:4px;border-radius:99px;background:rgba(255,255,255,0.1);overflow:hidden;">
+                  <div style="width:36%;height:100%;background:var(--t-accent);border-radius:99px;"></div>
+                </div>
+                <div style="display:flex;justify-content:space-between;font-family:Consolas,monospace;font-size:9.5px;color:#94a3b8;margin-top:4px;">
+                  <span>1:12</span><span>3:44</span>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:center;gap:10px;">
+                <span class="hud-icon-btn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></span>
+                <button onclick="togglePlay()" style="width:34px;height:34px;border-radius:50%;border:none;background:var(--t-accent);color:var(--t-accent-text);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">
+                  <svg id="playSvg" width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+                </button>
+                <span class="hud-icon-btn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></span>
+              </div>
+            </div>
+
+            <!-- Right Stack: Circular FPS Ring + Antigravity Agent -->
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <div class="hud-card" style="display:flex;align-items:center;gap:12px;">
+                <div style="position:relative;width:54px;height:54px;flex-shrink:0;">
+                  <svg width="54" height="54" viewBox="0 0 64 64" style="transform:rotate(-90deg);">
+                    <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="5"/>
+                    <circle cx="32" cy="32" r="26" fill="none" stroke="#10b981" stroke-width="5" stroke-linecap="round" stroke-dasharray="163" stroke-dashoffset="24"/>
+                  </svg>
+                  <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1;">
+                    <span style="font-size:13px;font-weight:700;">165</span>
+                    <span style="font-size:8px;font-weight:700;color:#10b981;margin-top:2px;">FPS</span>
+                  </div>
+                </div>
+                <div style="font-size:10.5px;color:#cbd5e1;font-family:Consolas,monospace;line-height:1.5;">
+                  <div style="font-family:Inter,sans-serif;font-size:9px;font-weight:700;color:#94a3b8;letter-spacing:0.06em;">TELEMETRY</div>
+                  <div>GPU 14% · 58°C</div>
+                  <div>CPU 24% · 54°C</div>
+                </div>
+              </div>
+
+              <div class="hud-card" style="flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;">
+                  <span style="font-size:9.5px;font-weight:700;color:#10b981;letter-spacing:0.04em;">ANTIGRAVITY CLI AGENT</span>
+                  <span style="width:6px;height:6px;border-radius:50%;background:#10b981;"></span>
+                </div>
+                <div style="font-size:11.5px;color:#e2e8f0;">Antigravity CLI Agent Ready</div>
+                <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:6px;">
+                  <span style="text-align:center;padding:5px;border-radius:9px;background:var(--t-accent);color:var(--t-accent-text);font-size:11px;font-weight:700;">Approve</span>
+                  <span style="text-align:center;padding:5px;border-radius:9px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:#e2e8f0;font-size:11px;font-weight:600;">Reject</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6-Tile Quick Actions Row -->
+          <div class="hud-quick-row">
+            <div class="hud-tile">
+              <div class="hud-tile-fill"></div>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+              <span style="color:#cbd5e1;">Vol 68%</span>
+            </div>
+            <div class="hud-tile">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#cbd5e1" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></svg>
+              <span>25:00</span>
+            </div>
+            <div class="hud-tile">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+              <span style="color:#cbd5e1;">Wi-Fi</span>
+            </div>
+            <div class="hud-tile">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#cbd5e1" stroke-width="2"><polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/></svg>
+              <span>Bluetooth</span>
+            </div>
+            <div class="hud-tile">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#cbd5e1" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+              <span>Capture</span>
+            </div>
+            <div class="hud-tile">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#cbd5e1" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+              <span>WhatsApp</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live manifest.json Output -->
+      <div class="panel">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+          <div class="section-title" style="margin:0;">Generated manifest.json (Bundled inside .ditheme)</div>
+          <span style="font-size:11px;color:#94a3b8;">Import via Settings → Theme → Import .ditheme</span>
+        </div>
+        <pre class="json-box" id="jsonPreview"></pre>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const PRESETS = [
+      { name: 'Matte Obsidian', bg: '#12151A', acc: '#F43F5E', txt: '#F1F5F9', op: 0.95, rad: 22, idleH: 38, expH: 334, adapt: true, inten: 0.70 },
+      { name: 'VisionOS Glass', bg: '#141E30', acc: '#38BDF8', txt: '#F0F9FF', op: 0.84, rad: 24, idleH: 38, expH: 334, adapt: true, inten: 0.65 },
+      { name: 'Warm Amber',     bg: '#1A1410', acc: '#F59E0B', txt: '#FEF3C7', op: 0.94, rad: 22, idleH: 38, expH: 334, adapt: true, inten: 0.60 },
+      { name: 'Emerald Stealth',bg: '#0E1412', acc: '#10B981', txt: '#ECFDF5', op: 0.95, rad: 22, idleH: 38, expH: 334, adapt: false, inten: 0.50 },
+      { name: 'Cyberpunk Cyan', bg: '#0B0F19', acc: '#06B6D4', txt: '#F0FDFA', op: 0.94, rad: 20, idleH: 38, expH: 334, adapt: true, inten: 0.75 },
+      { name: 'Arasaka Red',    bg: '#14090B', acc: '#EF4444', txt: '#FFF1F2', op: 0.96, rad: 18, idleH: 38, expH: 334, adapt: false, inten: 0.60 }
+    ];
+
+    const state = {
+      themeName: 'Matte Obsidian Stealth',
+      bg: '#12151A',
+      acc: '#F43F5E',
+      txt: '#F1F5F9',
+      opacity: 0.95,
+      radius: 22,
+      idleH: 38,
+      expH: 334,
+      adaptiveEnabled: true,
+      adaptiveIntensity: 0.70,
+      posterOnly: false,
+      isPlaying: true,
+      activePresetIdx: 0
+    };
+
+    function hexToRgb(hex) {
+      const clean = hex.replace('#', '');
+      const n = parseInt(clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean, 16);
+      return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+    }
+
+    function renderPresets() {
+      const grid = document.getElementById('presetGrid');
+      grid.innerHTML = '';
+      PRESETS.forEach((p, idx) => {
+        const card = document.createElement('button');
+        card.className = 'preset-card' + (idx === state.activePresetIdx ? ' active' : '');
+        card.onclick = () => applyPreset(idx);
+        card.innerHTML = `
+          <div class="preset-pill" style="background:${p.bg};border-color:${p.acc}55;">
+            <span class="preset-dot" style="background:${p.acc};"></span>
+            <span class="preset-bar" style="background:${p.acc};"></span>
+          </div>
+          <div class="preset-name">${p.name}</div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    function applyPreset(idx) {
+      const p = PRESETS[idx];
+      state.activePresetIdx = idx;
+      state.themeName = p.name;
+      state.bg = p.bg;
+      state.acc = p.acc;
+      state.txt = p.txt;
+      state.opacity = p.op;
+      state.radius = p.rad;
+      state.idleH = p.idleH;
+      state.expH = p.expH;
+      state.adaptiveEnabled = p.adapt;
+      state.adaptiveIntensity = p.inten;
+      pushStateToControls();
+      updateUI();
+    }
+
+    function pushStateToControls() {
+      document.getElementById('inpName').value = state.themeName;
+      document.getElementById('colBg').value = state.bg;
+      document.getElementById('hexBg').value = state.bg.toUpperCase();
+      document.getElementById('colAcc').value = state.acc;
+      document.getElementById('hexAcc').value = state.acc.toUpperCase();
+      document.getElementById('colTxt').value = state.txt;
+      document.getElementById('hexTxt').value = state.txt.toUpperCase();
+      document.getElementById('rngOpacity').value = state.opacity;
+      document.getElementById('rngRadius').value = state.radius;
+      document.getElementById('rngIdleH').value = state.idleH;
+      document.getElementById('rngExpH').value = state.expH;
+      document.getElementById('rngIntensity').value = state.adaptiveIntensity;
+      document.getElementById('swAdaptive').classList.toggle('on', state.adaptiveEnabled);
+    }
+
+    function syncColor(key, val) {
+      state.activePresetIdx = -1;
+      document.getElementById('hex' + key).value = val.toUpperCase();
+      if (key === 'Bg') state.bg = val.toUpperCase();
+      if (key === 'Acc') state.acc = val.toUpperCase();
+      if (key === 'Txt') state.txt = val.toUpperCase();
+      updateUI();
+    }
+
+    function syncHex(key, val) {
+      if (/^#[0-9A-Fa-f]{6}$/.test(val.trim())) {
+        state.activePresetIdx = -1;
+        const v = val.trim().toUpperCase();
+        document.getElementById('col' + key).value = v;
+        if (key === 'Bg') state.bg = v;
+        if (key === 'Acc') state.acc = v;
+        if (key === 'Txt') state.txt = v;
+        updateUI();
+      }
+    }
+
+    function syncFromInputs() {
+      state.themeName = document.getElementById('inpName').value.trim() || 'Custom Theme';
+      state.opacity = parseFloat(document.getElementById('rngOpacity').value);
+      state.radius = parseInt(document.getElementById('rngRadius').value, 10);
+      state.idleH = parseInt(document.getElementById('rngIdleH').value, 10);
+      state.expH = parseInt(document.getElementById('rngExpH').value, 10);
+      state.adaptiveIntensity = parseFloat(document.getElementById('rngIntensity').value);
+      updateUI();
+    }
+
+    function toggleAdaptive() {
+      state.adaptiveEnabled = !state.adaptiveEnabled;
+      document.getElementById('swAdaptive').classList.toggle('on', state.adaptiveEnabled);
+      updateUI();
+    }
+
+    function setArtStyle(posterOnly) {
+      state.posterOnly = posterOnly;
+      document.getElementById('btnVinyl').classList.toggle('active', !posterOnly);
+      document.getElementById('btnPoster').classList.toggle('active', posterOnly);
+      document.getElementById('miniVinyl').style.display = posterOnly ? 'none' : 'block';
+      document.getElementById('miniPoster').style.display = posterOnly ? 'flex' : 'none';
+      document.getElementById('deckVinyl').style.display = posterOnly ? 'none' : 'block';
+      document.getElementById('deckPoster').style.display = posterOnly ? 'flex' : 'none';
+    }
+
+    function togglePlay() {
+      state.isPlaying = !state.isPlaying;
+      document.getElementById('previewStage').classList.toggle('paused', !state.isPlaying);
+      document.getElementById('playSvg').innerHTML = state.isPlaying
+        ? '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>'
+        : '<path d="M8 5v14l11-7z"/>';
+    }
+
+    function buildManifestObject() {
+      return {
+        version: '1.0.0',
+        themeName: state.themeName,
+        adaptiveColors: {
+          enabled: state.adaptiveEnabled,
+          mode: 'vibrant',
+          intensity: Number(state.adaptiveIntensity.toFixed(2)),
+          autoContrastText: true,
+          fallbackBackgroundColor: state.bg,
+          fallbackAccentColor: state.acc
+        },
+        islandConfig: {
+          backgroundColor: state.bg,
+          accentColor: state.acc,
+          textColor: state.txt,
+          borderRadius: state.radius,
+          idleHeight: state.idleH,
+          expandedHeight: state.expH,
+          opacity: Number(state.opacity.toFixed(2))
+        }
+      };
+    }
+
+    function updateUI() {
+      const bg = hexToRgb(state.bg);
+      const acc = hexToRgb(state.acc);
+      const lum = (0.299 * acc.r + 0.587 * acc.g + 0.114 * acc.b) / 255;
+      const accText = lum > 0.58 ? '#0c0e11' : '#ffffff';
+
+      const r = document.documentElement.style;
+      r.setProperty('--t-bg', state.bg);
+      r.setProperty('--t-bg-rgba', `rgba(${bg.r}, ${bg.g}, ${bg.b}, ${state.opacity})`);
+      r.setProperty('--t-accent', state.acc);
+      r.setProperty('--t-accent-soft', `rgba(${acc.r}, ${acc.g}, ${acc.b}, 0.13)`);
+      r.setProperty('--t-accent-border', `rgba(${acc.r}, ${acc.g}, ${acc.b}, 0.34)`);
+      r.setProperty('--t-accent-text', accText);
+      r.setProperty('--t-text', state.txt);
+      r.setProperty('--t-radius', state.radius + 'px');
+      r.setProperty('--t-idle-h', state.idleH + 'px');
+
+      document.getElementById('valOpacity').textContent = Math.round(state.opacity * 100) + '%';
+      document.getElementById('valRadius').textContent = state.radius + 'px';
+      document.getElementById('valIdleH').textContent = state.idleH + 'px';
+      document.getElementById('valExpH').textContent = state.expH + 'px';
+      document.getElementById('valIntensity').textContent = Math.round(state.adaptiveIntensity * 100) + '%';
+
+      document.getElementById('jsonPreview').textContent = JSON.stringify(buildManifestObject(), null, 2);
+      renderPresets();
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(window._toastT);
+      window._toastT = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function copyManifest() {
+      navigator.clipboard.writeText(JSON.stringify(buildManifestObject(), null, 2));
+      showToast('Copied manifest.json to clipboard');
+    }
+
+    // Zero-dependency Store-only ZIP builder (100% compatible with C# System.IO.Compression.ZipFile)
+    function crc32(bytes) {
+      let crc = 0xFFFFFFFF;
+      for (let i = 0; i < bytes.length; i++) {
+        crc ^= bytes[i];
+        for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (0xEDB88320 & -(crc & 1));
+      }
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function createZipBlob(filename, contentStr) {
+      const enc = new TextEncoder();
+      const nameBytes = enc.encode(filename);
+      const dataBytes = enc.encode(contentStr);
+      const crc = crc32(dataBytes);
+
+      const localHeader = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(localHeader.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0, true);
+      lv.setUint16(8, 0, true); // STORE
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, dataBytes.length, true);
+      lv.setUint32(22, dataBytes.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      localHeader.set(nameBytes, 30);
+
+      const centralOffset = localHeader.length + dataBytes.length;
+      const centralHeader = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(centralHeader.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, dataBytes.length, true);
+      cv.setUint32(24, dataBytes.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint32(42, 0, true);
+      centralHeader.set(nameBytes, 46);
+
+      const endRecord = new Uint8Array(22);
+      const ev = new DataView(endRecord.buffer);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(8, 1, true);
+      ev.setUint16(10, 1, true);
+      ev.setUint32(12, centralHeader.length, true);
+      ev.setUint32(16, centralOffset, true);
+
+      return new Blob([localHeader, dataBytes, centralHeader, endRecord], { type: 'application/octet-stream' });
+    }
+
+    function downloadDitheme() {
+      const manifestJson = JSON.stringify(buildManifestObject(), null, 2);
+      const blob = createZipBlob('manifest.json', manifestJson);
+      const slug = state.themeName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'custom_theme';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${slug}.ditheme`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast(`Exported ${slug}.ditheme — Import it in Settings → Theme`);
+    }
+
+    async function handleImportFile(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        let jsonText = '';
+        if (file.name.endsWith('.json')) {
+          jsonText = await file.text();
+        } else {
+          // Extract manifest.json from uncompressed .ditheme/.zip
+          const buf = await file.arrayBuffer();
+          const text = new TextDecoder('utf-8', { fatal: false }).decode(buf);
+          const start = text.indexOf('{');
+          const end = text.lastIndexOf('}');
+          if (start !== -1 && end > start) jsonText = text.slice(start, end + 1);
+        }
+        const parsed = JSON.parse(jsonText);
+        state.activePresetIdx = -1;
+        if (parsed.themeName) state.themeName = parsed.themeName;
+        if (parsed.islandConfig) {
+          const ic = parsed.islandConfig;
+          if (ic.backgroundColor) state.bg = ic.backgroundColor;
+          if (ic.accentColor) state.acc = ic.accentColor;
+          if (ic.textColor) state.txt = ic.textColor;
+          if (ic.opacity) state.opacity = ic.opacity;
+          if (ic.borderRadius) state.radius = ic.borderRadius;
+          if (ic.idleHeight) state.idleH = ic.idleHeight;
+          if (ic.expandedHeight) state.expH = ic.expandedHeight;
+        }
+        if (parsed.adaptiveColors) {
+          if (typeof parsed.adaptiveColors.enabled === 'boolean') state.adaptiveEnabled = parsed.adaptiveColors.enabled;
+          if (typeof parsed.adaptiveColors.intensity === 'number') state.adaptiveIntensity = parsed.adaptiveColors.intensity;
+        }
+        pushStateToControls();
+        updateUI();
+        showToast(`Loaded "${state.themeName}" into Theme Studio`);
+      } catch {
+        showToast('Could not parse .ditheme — try an uncompressed .ditheme or manifest.json');
+      }
+      e.target.value = '';
+    }
+
+    // Init
+    pushStateToControls();
+    updateUI();
+  </script>
+</body>
+</html>

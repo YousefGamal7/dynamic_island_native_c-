@@ -16,12 +16,13 @@ public static class IslandConstants
     public const double FixedWindowWidth = 720;
     public const double FixedWindowHeight = 390;
 
-    // Island capsule dimensions matching the PC Notch Bento Deck spec
-    public static readonly Size CompactSize = new(200, 38);
-    public static readonly Size MediaCompactSize = new(260, 42);
+    // Island capsule dimensions matching the Matte Obsidian HUD Suite
+    public static readonly Size CompactSize = new(184, 34);
+    public static readonly Size CompactGameSize = new(276, 44);
+    public static readonly Size MediaCompactSize = new(288, 46);
     public static readonly Size VolumeHudSize = new(270, 38);
     public static readonly Size AlertSize = new(420, 72);
-    public static readonly Size ExpandedSize = new(660, 300);
+    public static readonly Size ExpandedSize = new(660, 334);
 
     // Timings
     public const int ExpandDurationMs = 220;

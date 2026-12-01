@@ -78,6 +78,14 @@ public sealed class SystemTelemetryService : IDisposable
         StateChanged?.Invoke();
     }
 
+    public void SetPosterOnlyArt(bool posterOnly)
+    {
+        if (Telemetry.UsePosterOnlyArt == posterOnly) return;
+        Telemetry = Telemetry with { UsePosterOnlyArt = posterOnly };
+        SaveSettings();
+        StateChanged?.Invoke();
+    }
+
     public void OpenBluetooth() => TelemetryInterop.OpenBluetoothSettings();
     public void TakeScreenshot() => Win32Interop.TriggerWindowsScreenshot();
 
@@ -97,7 +105,8 @@ public sealed class SystemTelemetryService : IDisposable
                 HwAccel = r.TryGetProperty("hwAccel", out var hw) ? hw.GetBoolean() : Telemetry.HwAccel,
                 ClickThroughGameMode = r.TryGetProperty("clickThroughGameMode", out var ct) && ct.GetBoolean(),
                 IsArabic = r.TryGetProperty("isArabic", out var ar) && ar.GetBoolean(),
-                ShowMiniPillLyrics = !r.TryGetProperty("showMiniPillLyrics", out var ml) || ml.GetBoolean()
+                ShowMiniPillLyrics = !r.TryGetProperty("showMiniPillLyrics", out var ml) || ml.GetBoolean(),
+                UsePosterOnlyArt = r.TryGetProperty("usePosterOnlyArt", out var po) && po.GetBoolean()
             };
         }
         catch { }
@@ -113,7 +122,8 @@ public sealed class SystemTelemetryService : IDisposable
                 hwAccel = Telemetry.HwAccel,
                 clickThroughGameMode = Telemetry.ClickThroughGameMode,
                 isArabic = Telemetry.IsArabic,
-                showMiniPillLyrics = Telemetry.ShowMiniPillLyrics
+                showMiniPillLyrics = Telemetry.ShowMiniPillLyrics,
+                usePosterOnlyArt = Telemetry.UsePosterOnlyArt
             });
             File.WriteAllText(SettingsPath, json);
         }

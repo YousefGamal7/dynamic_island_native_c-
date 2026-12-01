@@ -18,4 +18,5 @@ public sealed record SystemTelemetry
     public bool ClickThroughGameMode { get; init; }
     public bool IsArabic { get; init; }
     public bool ShowMiniPillLyrics { get; init; } = true;
+    public bool UsePosterOnlyArt { get; init; }
 }

@@ -7,9 +7,10 @@ obj/
 *.cache
 *.log
 
-# Publish / packages
+# Publish / packages / compiled installers
 publish/
 packages/
+dist/
 
 # OS files
 Thumbs.db
