@@ -684,13 +684,24 @@
                                         </Border>
 
                                         <!-- Game Mode Switch -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10">
+                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
                                             <DockPanel>
                                                 <StackPanel>
                                                     <TextBlock Text="Game Mode" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
                                                     <TextBlock x:Name="GameModeStatusText" Text="Off · Standard Idle / Activity pill" Foreground="#10B981" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <CheckBox x:Name="GameModeSettingsSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="False" HorizontalAlignment="Right" VerticalAlignment="Center" Click="GameModeBtn_Click"/>
+                                            </DockPanel>
+                                        </Border>
+
+                                        <!-- Launch on Windows Startup Switch -->
+                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10">
+                                            <DockPanel>
+                                                <StackPanel>
+                                                    <TextBlock Text="Start with Windows" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
+                                                    <TextBlock x:Name="AutoStartStatusText" Text="Disabled · Launch manually" Foreground="#94A3B8" FontSize="10.5" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                                <CheckBox x:Name="AutoStartSettingsSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="False" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleAutoStartBtn_Click"/>
                                             </DockPanel>
                                         </Border>
                                     </StackPanel>

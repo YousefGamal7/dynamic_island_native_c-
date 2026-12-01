@@ -1026,6 +1026,13 @@ public partial class MainWindow : Window
         // Sync Media Artwork Style (Vinyl Disc vs Poster Only)
         ApplyArtworkStyle(t.UsePosterOnlyArt);
 
+        // Sync Windows Auto-Start switch
+        bool autoStart = _telemetryService.IsAutoStartEnabled;
+        AutoStartSettingsSwitch.IsChecked = autoStart;
+        AutoStartStatusText.Text = autoStart
+            ? "Enabled · Launches automatically at Windows sign-in"
+            : "Disabled · Launch manually";
+
         UpdateCompactPillText();
 
         if (gameModeChanged && _currentState is IslandState.Compact or IslandState.MediaCompact)
@@ -1457,6 +1464,7 @@ public partial class MainWindow : Window
     }
     private void ToggleWhatsAppBannerBtn_Click(object sender, RoutedEventArgs e) => _whatsAppService.ToggleSystemBanner();
     private void ToggleMiniLyricsBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.ToggleMiniPillLyrics();
+    private void ToggleAutoStartBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.ToggleAutoStart();
     private async void RetryLyricsBtn_Click(object sender, RoutedEventArgs e)
     {
         if (!_mediaService.IsMediaActive) return;

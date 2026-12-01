@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using DynamicIslandNative.Models;
 using DynamicIslandNative.Native;
 
@@ -83,6 +84,45 @@ public sealed class SystemTelemetryService : IDisposable
         if (Telemetry.UsePosterOnlyArt == posterOnly) return;
         Telemetry = Telemetry with { UsePosterOnlyArt = posterOnly };
         SaveSettings();
+        StateChanged?.Invoke();
+    }
+
+    private const string RunRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValueName = "DynamicNotch";
+
+    public bool IsAutoStartEnabled
+    {
+        get
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: false);
+                return key?.GetValue(RunValueName) is string val && !string.IsNullOrWhiteSpace(val);
+            }
+            catch { return false; }
+        }
+    }
+
+    public void ToggleAutoStart() => SetAutoStart(!IsAutoStartEnabled);
+
+    public void SetAutoStart(bool enabled)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunRegistryPath, writable: true)
+                ?? Registry.CurrentUser.CreateSubKey(RunRegistryPath);
+            if (enabled)
+            {
+                string? exePath = Environment.ProcessPath;
+                if (!string.IsNullOrWhiteSpace(exePath))
+                    key.SetValue(RunValueName, $"\"{exePath}\"");
+            }
+            else
+            {
+                key.DeleteValue(RunValueName, throwOnMissingValue: false);
+            }
+        }
+        catch { }
         StateChanged?.Invoke();
     }
 

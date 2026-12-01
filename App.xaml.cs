@@ -102,16 +102,32 @@ public partial class App : Application
 
     private void SetupTrayIcon()
     {
+        Icon appIcon = SystemIcons.Application;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(Environment.ProcessPath))
+                appIcon = Icon.ExtractAssociatedIcon(Environment.ProcessPath) ?? SystemIcons.Application;
+        }
+        catch { }
+
         _trayIcon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
-            Text = "Dynamic Island (Native WPF)",
+            Icon = appIcon,
+            Text = "Dynamic Notch (Native WPF)",
             Visible = true
         };
 
         var menu = new ContextMenuStrip();
         menu.Items.Add("Expand / Collapse", null, (_, _) => Dispatcher.Invoke(() => _mainWindow?.ToggleExpandOrCollapse()));
         menu.Items.Add("Reset to Top Center", null, (_, _) => Dispatcher.Invoke(() => _mainWindow?.ResetToTopCenter()));
+        var autoStartItem = new ToolStripMenuItem("Start with Windows")
+        {
+            CheckOnClick = true,
+            Checked = _telemetryService?.IsAutoStartEnabled == true
+        };
+        autoStartItem.Click += (_, _) => _telemetryService?.SetAutoStart(autoStartItem.Checked);
+        menu.Opening += (_, _) => autoStartItem.Checked = _telemetryService?.IsAutoStartEnabled == true;
+        menu.Items.Add(autoStartItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Test Antigravity Alert", null, (_, _) => _ipcServer?.TriggerMockEvent());
         menu.Items.Add("Test WhatsApp Alert", null, (_, _) => _whatsAppService?.TriggerMockWhatsApp());

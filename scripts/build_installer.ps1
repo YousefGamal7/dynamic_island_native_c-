@@ -6,14 +6,17 @@ $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $ProjectRoot
 
-Write-Host "1/3 Stopping running DynamicIsland.exe (if any)..." -ForegroundColor Cyan
+Write-Host "1/4 Generating app_icon.ico from Obsidian Vinyl Notch logo..." -ForegroundColor Cyan
+& "$PSScriptRoot\make_icon.ps1"
+
+Write-Host "2/4 Stopping running DynamicIsland.exe (if any)..." -ForegroundColor Cyan
 taskkill /F /IM DynamicIsland.exe 2>$null | Out-Null
 
-Write-Host "2/3 Publishing Release win-x64 build..." -ForegroundColor Cyan
+Write-Host "3/4 Publishing Release win-x64 build..." -ForegroundColor Cyan
 $scFlag = if ($SelfContained) { "true" } else { "false" }
 dotnet publish -c Release -r win-x64 --self-contained $scFlag
 
-Write-Host "3/3 Compiling Windows Setup installer with Inno Setup..." -ForegroundColor Cyan
+Write-Host "4/4 Compiling Windows Setup installer with Inno Setup..." -ForegroundColor Cyan
 $isccPaths = @(
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
     "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
