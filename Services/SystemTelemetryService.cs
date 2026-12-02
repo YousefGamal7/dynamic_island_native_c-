@@ -93,7 +93,7 @@ public sealed class SystemTelemetryService : IDisposable
 
     public SystemTelemetryService()
     {
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2200) };
         _timer.Tick += (_, _) => Refresh();
         LoadSettings();
         Refresh();
@@ -121,7 +121,7 @@ public sealed class SystemTelemetryService : IDisposable
                     System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
                     {
                         if (_timer != null)
-                            _timer.Interval = TimeSpan.FromMilliseconds(IsGameModeActive ? 1000 : 1500);
+                            _timer.Interval = TimeSpan.FromMilliseconds(IsGameModeActive ? 1000 : 2200);
                         StateChanged?.Invoke();
                     });
                 }

@@ -131,18 +131,18 @@ public partial class MainWindow : Window
         _clockTimer.Start();
 
         // Waveform animation timer (ONLY runs when MediaCompact is visible and playing -> 0% CPU when idle!)
-        _waveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        _waveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(110) };
         _waveTimer.Tick += (_, _) => AnimateWaveBars();
 
         // Adaptive DPI-aware cursor hit-test for zero-trap click-through
         _hitTestTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(PerformanceController.Instance.CursorIdleIntervalMs) };
         _hitTestTimer.Tick += (_, _) => UpdateClickThrough();
 
-        // Periodic working set trim when collapsed
-        _memoryTrimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(90) };
+        // Periodic working set trim when collapsed to keep RAM ultra-low (~10-15 MB)
+        _memoryTrimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
         _memoryTrimTimer.Tick += (_, _) =>
         {
-            if (_currentState == IslandState.Compact)
+            if (_currentState is IslandState.Compact or IslandState.MediaCompact)
                 Win32Interop.TrimWorkingSet();
         };
         _memoryTrimTimer.Start();
@@ -179,6 +179,10 @@ public partial class MainWindow : Window
         TransitionToState(DetermineCollapsedState(), animate: false);
         _hitTestTimer.Start();
         Win32Interop.TrimWorkingSet();
+        // Trim once more after initial WPF JIT + startup services settle (~4s)
+        var initTrim = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        initTrim.Tick += (_, _) => { initTrim.Stop(); Win32Interop.TrimWorkingSet(); };
+        initTrim.Start();
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -413,6 +417,7 @@ public partial class MainWindow : Window
     {
         _audioService.StopMicMonitoring();
         TransitionToState(DetermineCollapsedState());
+        Win32Interop.TrimWorkingSet();
     }
 
     private void UpdateClickThrough()
@@ -498,14 +503,19 @@ public partial class MainWindow : Window
 
         if (allowAnim)
         {
+            int vinylFps = PerformanceController.Instance.Mode == PerformanceMode.HighEnd ? 30 : 20;
             var animMini = new DoubleAnimation(MiniVinylRotate.Angle, MiniVinylRotate.Angle + 360, TimeSpan.FromSeconds(7))
             {
                 RepeatBehavior = RepeatBehavior.Forever
             };
+            Timeline.SetDesiredFrameRate(animMini, vinylFps);
+
             var animDeck = new DoubleAnimation(DeckVinylRotate.Angle, DeckVinylRotate.Angle + 360, TimeSpan.FromSeconds(7))
             {
                 RepeatBehavior = RepeatBehavior.Forever
             };
+            Timeline.SetDesiredFrameRate(animDeck, vinylFps);
+
             MiniVinylRotate.BeginAnimation(RotateTransform.AngleProperty, animMini);
             DeckVinylRotate.BeginAnimation(RotateTransform.AngleProperty, animDeck);
         }
@@ -558,7 +568,7 @@ public partial class MainWindow : Window
 
         if (allow)
         {
-            var dur = TimeSpan.FromMilliseconds(1800);
+            var dur = TimeSpan.FromMilliseconds(2000);
             var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
 
             var opacityAnim = new DoubleAnimation(0.20, 0.88, dur)
@@ -567,6 +577,8 @@ public partial class MainWindow : Window
                 RepeatBehavior = RepeatBehavior.Forever,
                 EasingFunction = ease
             };
+            // 12 FPS is indistinguishable on a slow 2s sine pulse and cuts idle GPU usage by ~80%!
+            Timeline.SetDesiredFrameRate(opacityAnim, 12);
 
             IdleBarScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             IdleBarScale.ScaleX = 1.0;

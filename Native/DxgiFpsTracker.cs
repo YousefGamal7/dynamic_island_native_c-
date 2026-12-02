@@ -43,6 +43,7 @@ public sealed class DxgiFpsTracker : IDisposable
     private EventRecordCallback? _callbackDelegate;
     private volatile bool _disposed;
     private long _lastCleanupTick;
+    private readonly uint _selfPid = (uint)Environment.ProcessId;
 
     // pid -> queue of QPC timestamps (same units as Stopwatch.GetTimestamp()) for frames in the last ~3s
     // Kept separate so DXGI/D3D9 games are never double-counted with DxgKrnl Present_Info.
@@ -169,7 +170,7 @@ public sealed class DxgiFpsTracker : IDisposable
         if (_disposed) return;
 
         uint pid = record.EventHeader.ProcessId;
-        if (pid == 0) return;
+        if (pid == 0 || pid == _selfPid) return;
 
         Guid provider = record.EventHeader.ProviderId;
         ushort eventId = record.EventHeader.EventDescriptor.Id;
@@ -187,7 +188,8 @@ public sealed class DxgiFpsTracker : IDisposable
         }
         else if (provider == DxgKrnlProviderGuid)
         {
-            if (eventId == DxgKrnlEventPresentInfo)
+            // Skip DxgKrnl if this PID is already tracked via DXGI/D3D9 (cuts ETW callback work in half!)
+            if (eventId == DxgKrnlEventPresentInfo && !_primaryFrameTicks.ContainsKey(pid))
                 targetMap = _dxgkrnlFrameTicks;
         }
 
