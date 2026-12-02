@@ -1728,22 +1728,48 @@ public partial class MainWindow : Window
         UpdateActiveLyricLine();
     }
 
-    private async void MediaSeekSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private double ComputeSeekSecondsFromMouse(System.Windows.Input.MouseEventArgs e)
+    {
+        if (MediaSeekSlider.ActualWidth <= 0 || MediaSeekSlider.Maximum <= 0)
+            return MediaSeekSlider.Value;
+        double ratio = Math.Clamp(e.GetPosition(MediaSeekSlider).X / MediaSeekSlider.ActualWidth, 0.0, 1.0);
+        return ratio * MediaSeekSlider.Maximum;
+    }
+
+    private void MediaSeekSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         _isSeekingMedia = true;
-        if (MediaSeekSlider.ActualWidth > 0 && MediaSeekSlider.Maximum > 0)
-        {
-            double ratio = Math.Clamp(e.GetPosition(MediaSeekSlider).X / MediaSeekSlider.ActualWidth, 0.0, 1.0);
-            double clickedSec = ratio * MediaSeekSlider.Maximum;
-            await SeekToSecondsAsync(clickedSec);
-        }
+        MediaSeekSlider.CaptureMouse();
+        e.Handled = true;
+
+        double target = ComputeSeekSecondsFromMouse(e);
+        _updatingSliders = true;
+        MediaSeekSlider.Value = target;
+        _updatingSliders = false;
+        string formatted = FormatTrackTime(target);
+        MiniElapsedText.Text = formatted;
+        DeckElapsedText.Text = formatted;
+    }
+
+    private void MediaSeekSlider_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!_isSeekingMedia || e.LeftButton != MouseButtonState.Pressed) return;
+        double target = ComputeSeekSecondsFromMouse(e);
+        _updatingSliders = true;
+        MediaSeekSlider.Value = target;
+        _updatingSliders = false;
+        string formatted = FormatTrackTime(target);
+        MiniElapsedText.Text = formatted;
+        DeckElapsedText.Text = formatted;
     }
 
     private async void MediaSeekSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (!_isSeekingMedia) return;
         _isSeekingMedia = false;
-        await SeekToSecondsAsync(MediaSeekSlider.Value);
+        MediaSeekSlider.ReleaseMouseCapture();
+        e.Handled = true;
+        await SeekToSecondsAsync(ComputeSeekSecondsFromMouse(e));
     }
 
     private async void MediaSeekSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

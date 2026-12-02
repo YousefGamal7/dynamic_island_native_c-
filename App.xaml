@@ -102,14 +102,16 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
-                        <Grid VerticalAlignment="Center">
-                            <Border Height="4" Background="{DynamicResource ThemeBorderBrush}" CornerRadius="2"/>
-                            <Track x:Name="PART_Track">
+                        <Grid Height="18" Background="Transparent" VerticalAlignment="Center">
+                            <Border Height="4" Background="{DynamicResource ThemeBorderBrush}" CornerRadius="2" VerticalAlignment="Center"/>
+                            <Track x:Name="PART_Track" VerticalAlignment="Center">
                                 <Track.DecreaseRepeatButton>
                                     <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="4" Background="{DynamicResource ThemeAccentBrush}" CornerRadius="2"/>
+                                                <Grid Height="18" Background="Transparent">
+                                                    <Border Height="4" Background="{DynamicResource ThemeAccentBrush}" CornerRadius="2" VerticalAlignment="Center"/>
+                                                </Grid>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
@@ -118,7 +120,7 @@
                                     <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="4" Background="Transparent"/>
+                                                <Grid Height="18" Background="Transparent"/>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>

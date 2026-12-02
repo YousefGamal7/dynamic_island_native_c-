@@ -328,6 +328,7 @@
                                         <Slider x:Name="MediaSeekSlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="180" Value="0"
                                                 Height="18" Background="Transparent" IsMoveToPointEnabled="True" Cursor="Hand"
                                                 PreviewMouseLeftButtonDown="MediaSeekSlider_PreviewMouseLeftButtonDown"
+                                                PreviewMouseMove="MediaSeekSlider_PreviewMouseMove"
                                                 PreviewMouseLeftButtonUp="MediaSeekSlider_PreviewMouseLeftButtonUp"
                                                 ValueChanged="MediaSeekSlider_ValueChanged"/>
                                         <DockPanel Margin="1,-2,1,0">
