@@ -124,8 +124,15 @@ public sealed class IpcNotificationServer : IDisposable
                     var id = GetStr(root, "id", "approvalId", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString());
                     int timeout = root.TryGetProperty("timeout", out var tEl) && tEl.TryGetInt32(out var tv) ? tv : 60;
 
-                    bool approved = await _agentService.RequestApprovalAsync(id, agent, prompt, timeout);
-                    await WriteJsonAsync(res, 200, new { status = "ok", decision = approved ? "approve" : "reject", approved, id });
+                    var outcome = await _agentService.RequestApprovalAsync(id, agent, prompt, timeout);
+                    bool approved = outcome == ApprovalOutcome.Approved;
+                    string decision = outcome switch
+                    {
+                        ApprovalOutcome.Approved => "approve",
+                        ApprovalOutcome.TimedOut => "timeout",
+                        _ => "reject"
+                    };
+                    await WriteJsonAsync(res, 200, new { status = "ok", decision, approved, id });
                     return;
                 }
 
@@ -205,7 +212,8 @@ public sealed class IpcNotificationServer : IDisposable
             var evt = IslandNotificationEvent.FromJson(root);
             if (evt.IsApprovalRequired)
             {
-                bool ok = await _agentService.RequestApprovalAsync(evt.Id, evt.Source, evt.Message);
+                var outcome = await _agentService.RequestApprovalAsync(evt.Id, evt.Source, evt.Message);
+                bool ok = outcome == ApprovalOutcome.Approved;
                 await File.WriteAllTextAsync(_tempRespPath, JsonSerializer.Serialize(new { status = "ok", id = evt.Id, approved = ok }));
             }
             else

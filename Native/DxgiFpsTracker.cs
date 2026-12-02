@@ -5,15 +5,29 @@ using System.Runtime.InteropServices;
 namespace DynamicIslandNative.Native;
 
 /// <summary>
-/// Zero-dependency native Windows ETW DXGI Present FPS tracker (same mechanism as PresentMon / Xbox Game Bar).
-/// Measures true per-process DirectX/DXGI frame rate with zero DLL injection (100% anti-cheat safe).
+/// Zero-dependency native Windows ETW Present FPS tracker (same mechanism as PresentMon / Xbox Game Bar).
+/// Measures true per-process frame rate across DX12/DX11/DX10 (DXGI + MPO), DX9 (D3D9), and Vulkan/OpenGL (DxgKrnl)
+/// with zero DLL injection (100% anti-cheat safe).
 /// Requires Admin or membership in the Windows "Performance Log Users" group; gracefully no-ops otherwise.
 /// </summary>
 public sealed class DxgiFpsTracker : IDisposable
 {
     private const string SessionName = "DynamicNotchDxgiFpsSession";
+
+    // Microsoft-Windows-DXGI (DX10 / DX11 / DX12 standard & Multiplane Overlay presents)
     private static readonly Guid DxgiProviderGuid = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
-    private const ushort EventIdPresentStart = 42;
+    private const ushort DxgiEventPresentStart = 42;
+    private const ushort DxgiEventPresentMpoStart = 55;
+    private const ushort DxgiEventPresentMpo2Start = 64;
+
+    // Microsoft-Windows-D3D9 (DirectX 9 presents)
+    private static readonly Guid D3d9ProviderGuid = new("783ACA0A-790E-4D7F-8451-AA850511C6B9");
+    private const ushort D3d9EventPresentStart = 1;
+
+    // Microsoft-Windows-DxgKrnl (Kernel Present_Info — covers Vulkan, OpenGL, and fallback DX apps)
+    private static readonly Guid DxgKrnlProviderGuid = new("802EC45A-1E99-4B83-9920-87C98277A9D0");
+    private const ulong DxgKrnlKeywordPresent = 0x0000000000000040;
+    private const ushort DxgKrnlEventPresentInfo = 184;
 
     private const uint PROCESS_TRACE_MODE_REAL_TIME = 0x00000100;
     private const uint PROCESS_TRACE_MODE_EVENT_RECORD = 0x10000000;
@@ -28,11 +42,15 @@ public sealed class DxgiFpsTracker : IDisposable
     private Thread? _traceThread;
     private EventRecordCallback? _callbackDelegate;
     private volatile bool _disposed;
+    private long _lastCleanupTick;
 
-    // pid -> queue of Stopwatch ticks for frames presented in the last ~1.5s
-    private readonly ConcurrentDictionary<uint, ConcurrentQueue<long>> _frameTicks = new();
+    // pid -> queue of QPC timestamps (same units as Stopwatch.GetTimestamp()) for frames in the last ~3s
+    // Kept separate so DXGI/D3D9 games are never double-counted with DxgKrnl Present_Info.
+    private readonly ConcurrentDictionary<uint, ConcurrentQueue<long>> _primaryFrameTicks = new();
+    private readonly ConcurrentDictionary<uint, ConcurrentQueue<long>> _dxgkrnlFrameTicks = new();
 
     public bool IsActive { get; private set; }
+    public uint LastErrorCode { get; private set; }
 
     public DxgiFpsTracker()
     {
@@ -57,7 +75,7 @@ public sealed class DxgiFpsTracker : IDisposable
                     {
                         BufferSize = (uint)propsSize,
                         Flags = WNODE_FLAG_TRACED_GUID,
-                        ClientContext = 1 // QPC
+                        ClientContext = 1 // QPC (matches Stopwatch.GetTimestamp())
                     },
                     BufferSize = 64,
                     MinimumBuffers = 4,
@@ -71,14 +89,29 @@ public sealed class DxgiFpsTracker : IDisposable
                 uint status = StartTraceW(out _sessionHandle, SessionName, propsBuf);
                 if (status != 0)
                 {
+                    LastErrorCode = status;
                     _sessionHandle = 0;
                     return; // No ETW permission (not Admin / Performance Log Users)
                 }
 
-                Guid prov = DxgiProviderGuid;
-                status = EnableTraceEx2(_sessionHandle, ref prov, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
-                    TRACE_LEVEL_INFORMATION, 0, 0, 0, IntPtr.Zero);
-                if (status != 0)
+                int enabledCount = 0;
+
+                Guid dxgiProv = DxgiProviderGuid;
+                if (EnableTraceEx2(_sessionHandle, ref dxgiProv, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+                    TRACE_LEVEL_INFORMATION, 0, 0, 0, IntPtr.Zero) == 0)
+                    enabledCount++;
+
+                Guid d3d9Prov = D3d9ProviderGuid;
+                if (EnableTraceEx2(_sessionHandle, ref d3d9Prov, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+                    TRACE_LEVEL_INFORMATION, 0, 0, 0, IntPtr.Zero) == 0)
+                    enabledCount++;
+
+                Guid dxgkrnlProv = DxgKrnlProviderGuid;
+                if (EnableTraceEx2(_sessionHandle, ref dxgkrnlProv, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+                    TRACE_LEVEL_INFORMATION, DxgKrnlKeywordPresent, 0, 0, IntPtr.Zero) == 0)
+                    enabledCount++;
+
+                if (enabledCount == 0)
                 {
                     StopSession();
                     return;
@@ -105,6 +138,7 @@ public sealed class DxgiFpsTracker : IDisposable
             }
 
             IsActive = true;
+            _lastCleanupTick = Stopwatch.GetTimestamp();
             _traceThread = new Thread(TraceLoop)
             {
                 IsBackground = true,
@@ -133,37 +167,171 @@ public sealed class DxgiFpsTracker : IDisposable
     private void OnEventRecord(ref EVENT_RECORD record)
     {
         if (_disposed) return;
-        if (record.EventHeader.EventDescriptor.Id != EventIdPresentStart) return;
 
         uint pid = record.EventHeader.ProcessId;
         if (pid == 0) return;
 
-        long now = Stopwatch.GetTimestamp();
-        var q = _frameTicks.GetOrAdd(pid, _ => new ConcurrentQueue<long>());
-        q.Enqueue(now);
+        Guid provider = record.EventHeader.ProviderId;
+        ushort eventId = record.EventHeader.EventDescriptor.Id;
 
-        // Trim entries older than 1.5s to keep memory tiny
-        long cutoff = now - (long)(Stopwatch.Frequency * 1.5);
+        ConcurrentDictionary<uint, ConcurrentQueue<long>>? targetMap = null;
+        if (provider == DxgiProviderGuid)
+        {
+            if (eventId == DxgiEventPresentStart || eventId == DxgiEventPresentMpoStart || eventId == DxgiEventPresentMpo2Start)
+                targetMap = _primaryFrameTicks;
+        }
+        else if (provider == D3d9ProviderGuid)
+        {
+            if (eventId == D3d9EventPresentStart)
+                targetMap = _primaryFrameTicks;
+        }
+        else if (provider == DxgKrnlProviderGuid)
+        {
+            if (eventId == DxgKrnlEventPresentInfo)
+                targetMap = _dxgkrnlFrameTicks;
+        }
+
+        if (targetMap == null) return;
+
+        // Use the actual QPC event timestamp (not delivery time) so 1s ETW flush batching never distorts FPS
+        long ts = record.EventHeader.TimeStamp;
+        if (ts <= 0) ts = Stopwatch.GetTimestamp();
+
+        var q = targetMap.GetOrAdd(pid, _ => new ConcurrentQueue<long>());
+        q.Enqueue(ts);
+
+        // Trim entries older than 3.0s to keep memory tiny while surviving 1s ETW flush intervals
+        long cutoff = ts - (Stopwatch.Frequency * 3);
         while (q.TryPeek(out long oldest) && oldest < cutoff)
             q.TryDequeue(out _);
     }
 
     /// <summary>
-    /// Returns true measured FPS for the given foreground process PID (or 0 if no recent DXGI Presents).
+    /// Returns true measured FPS for the given process PID (or 0 if no recent Presents).
+    /// Prefers DXGI/D3D9 events and falls back to DxgKrnl Present_Info for Vulkan/OpenGL games.
     /// </summary>
     public int GetFpsForProcess(uint pid)
     {
         if (!IsActive || pid == 0) return 0;
-        if (!_frameTicks.TryGetValue(pid, out var q)) return 0;
 
         long now = Stopwatch.GetTimestamp();
-        long oneSecAgo = now - Stopwatch.Frequency;
+        long freq = Stopwatch.Frequency;
+        MaybePruneStalePids(now, freq);
 
-        while (q.TryPeek(out long oldest) && oldest < oneSecAgo)
+        if (_primaryFrameTicks.TryGetValue(pid, out var primaryQ))
+        {
+            int fps = ComputeFps(primaryQ, now, freq);
+            if (fps > 0) return fps;
+        }
+
+        if (_dxgkrnlFrameTicks.TryGetValue(pid, out var kernelQ))
+        {
+            int fps = ComputeFps(kernelQ, now, freq);
+            if (fps > 0) return fps;
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Fallback when a game's foreground window PID is a wrapper/launcher or the user clicked the notch overlay:
+    /// returns the highest active FPS among currently presenting processes (excluding Dynamic Notch itself).
+    /// </summary>
+    public int GetHighestActiveFps(uint excludePid = 0)
+    {
+        if (!IsActive) return 0;
+
+        long now = Stopwatch.GetTimestamp();
+        long freq = Stopwatch.Frequency;
+        int best = 0;
+
+        foreach (var kv in _primaryFrameTicks)
+        {
+            if (kv.Key == excludePid) continue;
+            int fps = ComputeFps(kv.Value, now, freq);
+            if (fps > best) best = fps;
+        }
+
+        if (best > 0) return best;
+
+        foreach (var kv in _dxgkrnlFrameTicks)
+        {
+            if (kv.Key == excludePid) continue;
+            int fps = ComputeFps(kv.Value, now, freq);
+            if (fps > best) best = fps;
+        }
+
+        return best;
+    }
+
+    private static int ComputeFps(ConcurrentQueue<long> q, long now, long freq)
+    {
+        // Trim anything older than 3.0s
+        long pruneCutoff = now - (freq * 3);
+        while (q.TryPeek(out long oldest) && oldest < pruneCutoff)
             q.TryDequeue(out _);
 
-        int count = q.Count;
-        return count > 0 ? Math.Clamp(count, 1, 999) : 0;
+        // Find the most recent QPC frame timestamp
+        long latestTs = 0;
+        foreach (long ts in q)
+        {
+            if (ts > latestTs) latestTs = ts;
+        }
+
+        // If no frame arrived within the last 2.5s (survives 1s ETW FlushTimer cleanly), process is idle
+        if (latestTs == 0 || (now - latestTs) > (long)(freq * 2.5))
+            return 0;
+
+        // Measure frames inside a clean 1.0s QPC window anchored to latestTs
+        long windowStart = latestTs - freq;
+        int inWindow = 0;
+        long earliestInWindow = long.MaxValue;
+
+        foreach (long ts in q)
+        {
+            if (ts >= windowStart && ts <= latestTs)
+            {
+                inWindow++;
+                if (ts < earliestInWindow) earliestInWindow = ts;
+            }
+        }
+
+        if (inWindow <= 0) return 0;
+        if (inWindow == 1) return 1;
+
+        long span = latestTs - earliestInWindow;
+        if (span >= freq / 4) // At least 250ms of frame data for accurate rate calculation
+        {
+            double fps = (inWindow - 1) * (double)freq / span;
+            return Math.Clamp((int)Math.Round(fps), 1, 999);
+        }
+
+        return Math.Clamp(inWindow, 1, 999);
+    }
+
+    private void MaybePruneStalePids(long now, long freq)
+    {
+        long last = Interlocked.Read(ref _lastCleanupTick);
+        if (now - last < freq * 30) return;
+        if (Interlocked.CompareExchange(ref _lastCleanupTick, now, last) != last) return;
+
+        long staleCutoff = now - (freq * 10);
+        PruneMap(_primaryFrameTicks, staleCutoff);
+        PruneMap(_dxgkrnlFrameTicks, staleCutoff);
+    }
+
+    private static void PruneMap(ConcurrentDictionary<uint, ConcurrentQueue<long>> map, long staleCutoff)
+    {
+        foreach (var kv in map)
+        {
+            long latest = 0;
+            foreach (long ts in kv.Value)
+            {
+                if (ts > latest) latest = ts;
+            }
+            if (latest == 0 || latest < staleCutoff)
+                map.TryRemove(kv.Key, out _);
+        }
     }
 
     private static void StopExistingSession()
@@ -383,10 +551,17 @@ public sealed class DxgiFpsTracker : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct ETW_BUFFER_CONTEXT
+    {
+        public ushort ProcessorIndex;
+        public ushort LoggerId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct EVENT_RECORD
     {
         public EVENT_HEADER EventHeader;
-        public IntPtr BufferContext;
+        public ETW_BUFFER_CONTEXT BufferContext;
         public ushort ExtendedDataCount;
         public ushort UserDataLength;
         public IntPtr ExtendedData;

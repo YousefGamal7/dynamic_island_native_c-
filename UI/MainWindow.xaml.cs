@@ -345,6 +345,12 @@ public partial class MainWindow : Window
             Win32Interop.SetClickThrough(_hwnd, false);
             Win32Interop.SetGlobalOutsideClickHook(true, _hwnd, () => Dispatcher.BeginInvoke(CollapseDeck));
         }
+        else if (nextState == IslandState.Alert)
+        {
+            Win32Interop.SetClickThrough(_hwnd, false);
+            if (_hwnd != IntPtr.Zero) Win32Interop.BringToTop(_hwnd);
+            Win32Interop.SetGlobalOutsideClickHook(false, IntPtr.Zero, null);
+        }
         else
         {
             Win32Interop.SetGlobalOutsideClickHook(false, IntPtr.Zero, null);
@@ -406,7 +412,7 @@ public partial class MainWindow : Window
     private void UpdateClickThrough()
     {
         if (_hwnd == IntPtr.Zero) return;
-        if (_currentState == IslandState.Expanded || _isMoveMode)
+        if (_currentState == IslandState.Expanded || _currentState == IslandState.Alert || _isMoveMode)
         {
             Win32Interop.SetClickThrough(_hwnd, false);
             return;
@@ -929,6 +935,11 @@ public partial class MainWindow : Window
 
     private void OnNotificationReceived(IslandNotificationEvent evt)
     {
+        bool incomingIsApproval = evt.IsApprovalRequired || evt.Type == IslandEventType.AgentApproval;
+        // Never let a background toast overwrite an active approval prompt waiting for user Accept/Reject
+        if (!incomingIsApproval && _currentState == IslandState.Alert && _activeAlert?.IsApprovalRequired == true)
+            return;
+
         _alertDismissTimer?.Stop();
         if (_currentState != IslandState.Alert) _stateBeforeAlert = _currentState;
         _activeAlert = evt;
@@ -1164,6 +1175,7 @@ public partial class MainWindow : Window
             TelemetryRingUnit.Text = "GPU";
         }
         TelemetryDetailText.Text = $"GPU {t.GpuUtil}% ({t.GpuTemp}°C) · CPU {t.CpuUsage}% ({t.CpuTemp}°C)";
+        EnableLiveFpsRow.Visibility = _telemetryService.IsEtwFpsActive ? Visibility.Collapsed : Visibility.Visible;
 
         // Sync Minimized Pill Lyrics toggle switches
         bool showMini = t.ShowMiniPillLyrics;
@@ -1479,6 +1491,9 @@ public partial class MainWindow : Window
             DragMove();
             return;
         }
+        // Keep active approval prompts visible instead of accidentally expanding over them
+        if (_currentState == IslandState.Alert && _activeAlert?.IsApprovalRequired == true)
+            return;
         if (_currentState != IslandState.Expanded)
         {
             ExpandDeck();
@@ -1621,7 +1636,12 @@ public partial class MainWindow : Window
     private void AgentRejectBtn_Click(object sender, RoutedEventArgs e) => _agentService.RejectEdit();
     private void AlertApproveBtn_Click(object sender, RoutedEventArgs e) { _activeAlert?.OnApprove?.Invoke(); DismissAlert(); }
     private void AlertRejectBtn_Click(object sender, RoutedEventArgs e) { _activeAlert?.OnReject?.Invoke(); DismissAlert(); }
-    private void AlertDismissBtn_Click(object sender, RoutedEventArgs e) => DismissAlert();
+    private void AlertDismissBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeAlert?.IsApprovalRequired == true)
+            _activeAlert.OnReject?.Invoke();
+        DismissAlert();
+    }
 
     private void CycleThemeBtn_Click(object sender, RoutedEventArgs e)
     {

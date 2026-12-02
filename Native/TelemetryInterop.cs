@@ -15,6 +15,8 @@ public sealed class TelemetryInterop : IDisposable
     // Real-time DXGI Present FPS (PresentMon-style ETW) + direct NVML NVIDIA GPU telemetry
     private readonly DxgiFpsTracker _dxgiFps = new();
     private readonly NvmlInterop _nvml = new();
+    private readonly uint _selfPid = (uint)Environment.ProcessId;
+    private uint _lastGamePid;
     public bool IsEtwFpsActive => _dxgiFps.IsActive;
 
     // Real-time GPU 3D Utilization via Windows PDH (fallback for AMD/Intel GPUs)
@@ -32,9 +34,21 @@ public sealed class TelemetryInterop : IDisposable
     public SystemTelemetry QueryTelemetry(SystemTelemetry current)
     {
         int cpuUsage = CalculateCpuUsage();
-        var (isFullscreen, gameName, fgPid) = current.AutoGameOverlay ? DetectActiveGame() : (false, string.Empty, 0u);
+        var (isFullscreen, gameName, fgPid) = current.AutoGameOverlay
+            ? DetectActiveGame()
+            : (false, string.Empty, GetForegroundPid());
 
-        int etwFps = _dxgiFps.GetFpsForProcess(fgPid);
+        if (isFullscreen && fgPid != 0 && fgPid != _selfPid)
+            _lastGamePid = fgPid;
+
+        int etwFps = 0;
+        if (fgPid != 0 && fgPid != _selfPid)
+            etwFps = _dxgiFps.GetFpsForProcess(fgPid);
+        if (etwFps == 0 && _lastGamePid != 0 && (isFullscreen || current.IsFullscreenGame || fgPid == _selfPid))
+            etwFps = _dxgiFps.GetFpsForProcess(_lastGamePid);
+        if (etwFps == 0 && (isFullscreen || current.IsFullscreenGame))
+            etwFps = _dxgiFps.GetHighestActiveFps(_selfPid);
+
         int fps = etwFps > 0 ? etwFps : _displayHz;
 
         int gpuUtil;
@@ -158,6 +172,18 @@ public sealed class TelemetryInterop : IDisposable
         "vlc", "potplayer", "potplayermini64", "mpv", "wmplayer", "spotify", "anghami",
         "discord", "whatsapp", "telegram", "slack", "teams", "zoom", "obs64", "notepad", "mspaint"
     };
+
+    private static uint GetForegroundPid()
+    {
+        try
+        {
+            IntPtr fg = GetForegroundWindow();
+            if (fg == IntPtr.Zero) return 0;
+            _ = GetWindowThreadProcessId(fg, out uint pid);
+            return pid;
+        }
+        catch { return 0; }
+    }
 
     private static (bool IsGame, string GameName, uint Pid) DetectActiveGame()
     {

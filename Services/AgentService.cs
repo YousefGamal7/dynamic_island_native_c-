@@ -2,9 +2,11 @@ using DynamicIslandNative.Models;
 
 namespace DynamicIslandNative.Services;
 
+public enum ApprovalOutcome { Approved, Rejected, TimedOut }
+
 public sealed class AgentService
 {
-    private TaskCompletionSource<bool>? _pendingTcs;
+    private TaskCompletionSource<ApprovalOutcome>? _pendingTcs;
     private CancellationTokenSource? _timeoutCts;
 
     public string AgentName { get; private set; } = "Antigravity";
@@ -24,12 +26,12 @@ public sealed class AgentService
         StateChanged?.Invoke();
     }
 
-    public Task<bool> RequestApprovalAsync(string id, string agent, string prompt, int timeoutSeconds = 60)
+    public Task<ApprovalOutcome> RequestApprovalAsync(string id, string agent, string prompt, int timeoutSeconds = 60)
     {
         _timeoutCts?.Cancel();
-        _pendingTcs?.TrySetResult(false);
+        _pendingTcs?.TrySetResult(ApprovalOutcome.TimedOut);
 
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<ApprovalOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingTcs = tcs;
         AgentName = string.IsNullOrWhiteSpace(agent) ? "Agent" : agent;
         StatusText = prompt;
@@ -55,19 +57,19 @@ public sealed class AgentService
         _timeoutCts.Token.Register(() =>
         {
             if (_pendingTcs == tcs && !tcs.Task.IsCompleted)
-                Resolve(false, "Timed out waiting for approval");
+                Resolve(ApprovalOutcome.TimedOut, "Timed out waiting for approval");
         });
 
         return tcs.Task;
     }
 
-    public void ApproveEdit() => Resolve(true, "Approved by user. Executing…");
-    public void RejectEdit() => Resolve(false, "Rejected by user. Cancelled.");
+    public void ApproveEdit() => Resolve(ApprovalOutcome.Approved, "Approved by user. Executing…");
+    public void RejectEdit() => Resolve(ApprovalOutcome.Rejected, "Rejected by user. Cancelled.");
 
-    private void Resolve(bool approved, string reason)
+    private void Resolve(ApprovalOutcome outcome, string reason)
     {
         _timeoutCts?.Cancel();
-        _pendingTcs?.TrySetResult(approved);
+        _pendingTcs?.TrySetResult(outcome);
         _pendingTcs = null;
         IsWaitingPermission = false;
         StatusText = reason;

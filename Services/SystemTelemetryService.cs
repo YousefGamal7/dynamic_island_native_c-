@@ -47,14 +47,26 @@ public sealed class SystemTelemetryService : IDisposable
     /// <summary>
     /// Called internally when DynamicIsland.exe is invoked with --enable-fps.
     /// Uses native Windows netapi32.dll directly in memory — zero console/terminal process spawned.
+    /// Resolves the localized "Performance Log Users" group name via well-known SID S-1-5-32-559.
     /// </summary>
     public static int AddCurrentUserToPerfLogUsersNative()
     {
         try
         {
+            string groupName = "Performance Log Users";
+            try
+            {
+                var sid = new System.Security.Principal.SecurityIdentifier(
+                    System.Security.Principal.WellKnownSidType.BuiltinPerformanceLoggingUsersSid, null);
+                string translated = sid.Translate(typeof(System.Security.Principal.NTAccount)).Value;
+                int slash = translated.IndexOf('\\');
+                groupName = slash >= 0 ? translated[(slash + 1)..] : translated;
+            }
+            catch { }
+
             string domainUser = $@"{Environment.UserDomainName}\{Environment.UserName}";
             var member = new LOCALGROUP_MEMBERS_INFO_3 { lgrmi3_domainandname = domainUser };
-            uint res = NetLocalGroupAddMembers(null, "Performance Log Users", 3, ref member, 1);
+            uint res = NetLocalGroupAddMembers(null, groupName, 3, ref member, 1);
             // 0 = NERR_Success, 1378 = ERROR_MEMBER_IN_ALIAS (already a member)
             return (res == 0 || res == 1378) ? 0 : (int)res;
         }

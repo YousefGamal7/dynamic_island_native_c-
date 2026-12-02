@@ -47,7 +47,11 @@ public static class AntigravityHookInstaller
             {
                 var root = JsonNode.Parse(File.ReadAllText(HooksJsonPath)) as JsonObject;
                 if (root != null && root.ContainsKey(HookKey))
+                {
+                    // Refresh hook script in place when linked so upgrades pick up fixes
+                    if (IsLinked) File.WriteAllText(ScriptPath, HookScriptSource);
                     return; // Respect user's existing enabled/disabled choice
+                }
             }
             SetLinked(true);
         }
@@ -188,7 +192,7 @@ switch ($evt) {
             timeout = 55
         } 60000
 
-        if ($null -eq $result) {
+        if ($null -eq $result -or $result.decision -eq "timeout") {
             Write-Output '{"decision":"ask"}'
         } elseif ($result.approved -eq $true) {
             Write-Output '{"decision":"allow","reason":"Approved from Dynamic Notch"}'
