@@ -11,10 +11,11 @@
         ResizeMode="NoResize"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
-        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale"
+        TextOptions.TextHintingMode="Fixed"
         RenderOptions.BitmapScalingMode="HighQuality"
-        FontFamily="Segoe UI Variable Text, Segoe UI">
+        FontFamily="pack://application:,,,/Assets/Fonts/#Cairo, Cairo, Segoe UI">
 
     <Grid x:Name="CapsuleHostGrid" Background="Transparent" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,10,0,0">
         <!-- Isolated Shadow Layer (BitmapCache prevents re-blurring on every animation frame!) -->
@@ -95,18 +96,18 @@
                         </Border>
 
                         <!-- First 3 seconds: Detected Game Name Banner -->
-                        <TextBlock x:Name="CompactGameNameText" Grid.Column="1" Text="Game Detected" Foreground="#F1F5F9" FontSize="11.5" FontWeight="SemiBold"
+                        <TextBlock x:Name="CompactGameNameText" Grid.Column="1" Text="Game Detected" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold"
                                    Margin="9,0,6,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
 
                         <!-- After 3 seconds: Compact Real-Time Telemetry Strip -->
                         <StackPanel x:Name="CompactGameStatsPanel" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-                            <TextBlock x:Name="CompactGameFps" Text="165" Foreground="#F1F5F9" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="CompactGameFps" Text="165" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
                             <TextBlock x:Name="CompactGameUnit" Text=" FPS" Foreground="#10B981" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"/>
                             <Border Width="1" Height="12" Background="#1FFFFFFF" Margin="8,0"/>
-                            <TextBlock x:Name="CompactGameDetail" Text="GPU 14% · CPU 24%" Foreground="#CBD5E1" FontSize="10.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="CompactGameDetail" Text="GPU 14% · CPU 24%" Foreground="{DynamicResource ThemeIconBrush}" FontSize="10.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
 
-                        <Border Grid.Column="2" Width="20" Height="20" CornerRadius="10" Background="#0DFFFFFF" BorderBrush="#1AFFFFFF" BorderThickness="1" Margin="6,0,0,0" ToolTip="Notifications Silenced">
+                        <Border Grid.Column="2" Width="20" Height="20" CornerRadius="10" Background="#0DFFFFFF" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" Margin="6,0,0,0" ToolTip="Notifications Silenced">
                             <Path Data="{StaticResource IconBellOff}" Fill="#94A3B8" Width="10" Height="10" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                     </Grid>
@@ -161,7 +162,7 @@
                             </Border.RenderTransform>
                         </Border>
                         <!-- Live Synced Lyric Line (rolls up line-by-line!) -->
-                        <TextBlock x:Name="MediaLyricText" Text="" Foreground="#F1F5F9" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                        <TextBlock x:Name="MediaLyricText" Text="" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0">
                             <TextBlock.RenderTransform>
                                 <TranslateTransform x:Name="MiniLyricTranslate" Y="44"/>
@@ -172,8 +173,8 @@
                             <StackPanel.RenderTransform>
                                 <TranslateTransform x:Name="MiniInfoTranslate" Y="0"/>
                             </StackPanel.RenderTransform>
-                            <TextBlock x:Name="MiniTrackTitle" Text="No Media Playing" Foreground="#F1F5F9" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            <TextBlock x:Name="MiniTrackArtist" Text="Idle" Foreground="#94A3B8" FontSize="9.5" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="MiniTrackTitle" Text="No Media Playing" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="MiniTrackArtist" Text="Idle" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="9.5" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Grid>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,0,0">
@@ -196,10 +197,10 @@
                         <ColumnDefinition Width="42"/>
                     </Grid.ColumnDefinitions>
                     <Path x:Name="VolumeHudIcon" Data="{StaticResource IconVolumeHigh}" Fill="{DynamicResource ThemeAccentBrush}" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <Border Grid.Column="1" Height="6" Background="#0C0E11" BorderBrush="#1AFFFFFF" BorderThickness="0.8" CornerRadius="3" VerticalAlignment="Center" ClipToBounds="True">
+                    <Border Grid.Column="1" Height="6" Background="{DynamicResource ThemeSubSurfaceBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="0.8" CornerRadius="3" VerticalAlignment="Center" ClipToBounds="True">
                         <Border x:Name="VolumeHudFill" HorizontalAlignment="Left" Width="80" CornerRadius="3" Background="{DynamicResource ThemeAccentBrush}"/>
                     </Border>
-                    <TextBlock x:Name="VolumeHudText" Grid.Column="2" Text="50%" Foreground="#F1F5F9" FontFamily="Consolas" FontSize="11" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="VolumeHudText" Grid.Column="2" Text="50%" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontFamily="Consolas" FontSize="11" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
 
                 <!-- 4. ALERT / WHATSAPP / AGENT APPROVAL PILL -->
@@ -246,21 +247,21 @@
                         <Grid Grid.Row="0">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
                                 <Ellipse Width="7" Height="7" Fill="#10B981" Margin="2,0,8,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="Dynamic Notch" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Text="Dynamic Notch" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <Grid Margin="0,0,6,0">
                                     <Button Style="{StaticResource CircleIconButton}" ToolTip="Settings &amp; Performance Modes" Click="OpenSettingsBtn_Click">
-                                        <Path Data="{StaticResource IconSettings}" Fill="#CBD5E1" Width="13" Height="13" Stretch="Uniform"/>
+                                        <Path Data="{StaticResource IconSettings}" Fill="{DynamicResource ThemeIconBrush}" Width="13" Height="13" Stretch="Uniform"/>
                                     </Button>
                                     <Ellipse x:Name="SettingsUpdateDot" Width="7" Height="7" Fill="#10B981" Stroke="#12151A" StrokeThickness="1.2"
                                              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-1,0" Visibility="Collapsed" IsHitTestVisible="False"/>
                                 </Grid>
                                 <Button x:Name="MoveModeBtn" Style="{StaticResource CircleIconButton}" Margin="0,0,6,0" ToolTip="Toggle Drag / Move HUD" Click="MoveModeBtn_Click">
-                                    <Path Data="{StaticResource IconMove}" Fill="#CBD5E1" Width="12" Height="12" Stretch="Uniform"/>
+                                    <Path Data="{StaticResource IconMove}" Fill="{DynamicResource ThemeIconBrush}" Width="12" Height="12" Stretch="Uniform"/>
                                 </Button>
                                 <Button Style="{StaticResource CircleIconButton}" ToolTip="Collapse" Click="CollapseBtn_Click">
-                                    <Path Data="{StaticResource IconChevronUp}" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform"/>
+                                    <Path Data="{StaticResource IconChevronUp}" Fill="{DynamicResource ThemeIconBrush}" Width="14" Height="14" Stretch="Uniform"/>
                                 </Button>
                             </StackPanel>
                         </Grid>
@@ -274,7 +275,7 @@
                             </Grid.ColumnDefinitions>
 
                             <!-- Col 1: Now Playing Bento Card (Spinning LP Vinyl + Album Photo Inside) -->
-                            <Border Grid.Column="0" Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16" Padding="12">
+                            <Border Grid.Column="0" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="16" Padding="12">
                                 <Grid>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
@@ -283,7 +284,7 @@
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <DockPanel Grid.Row="0">
-                                        <TextBlock x:Name="NowPlayingHeader" Text="NOW PLAYING" Foreground="#94A3B8" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="NowPlayingHeader" Text="NOW PLAYING" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"/>
                                         <Button x:Name="OpenLyricsBtn" Style="{StaticResource PillButton}" Height="22" Padding="7,1" HorizontalAlignment="Right" ToolTip="Open Synced Lyrics" Click="OpenLyricsTabBtn_Click">
                                             <StackPanel Orientation="Horizontal">
                                                 <Path Data="{StaticResource IconLyrics}" Fill="{DynamicResource ThemeAccentBrush}" Width="10" Height="10" Stretch="Uniform" Margin="0,0,4,0"/>
@@ -334,8 +335,8 @@
                                             <StackPanel.RenderTransform>
                                                 <TranslateTransform x:Name="DeckInfoTranslate" Y="0"/>
                                             </StackPanel.RenderTransform>
-                                            <TextBlock x:Name="DeckTrackTitle" Text="No Media Playing" Foreground="#F1F5F9" FontSize="12.5" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock x:Name="DeckTrackArtist" Text="Idle" Foreground="#94A3B8" FontSize="10.5" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                            <TextBlock x:Name="DeckTrackTitle" Text="No Media Playing" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12.5" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="DeckTrackArtist" Text="Idle" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </Grid>
                                     <StackPanel Grid.Row="2" Margin="0,0,0,2">
@@ -354,7 +355,7 @@
                                             </Ellipse>
                                         </Grid>
                                         <DockPanel Margin="1,-2,1,0">
-                                            <TextBlock x:Name="DeckElapsedText" Text="0:00" Foreground="#94A3B8" FontFamily="Consolas" FontSize="9.5"/>
+                                            <TextBlock x:Name="DeckElapsedText" Text="0:00" Foreground="{DynamicResource ThemeTextMutedBrush}" FontFamily="Consolas" FontSize="9.5"/>
                                             <TextBlock x:Name="DeckTotalText" Text="0:00" Foreground="#64748B" FontFamily="Consolas" FontSize="9.5" HorizontalAlignment="Right"/>
                                         </DockPanel>
                                     </StackPanel>
@@ -381,7 +382,7 @@
                                 </Grid.RowDefinitions>
 
                                 <!-- Telemetry Card with Circular FPS Ring -->
-                                <Border Grid.Row="0" Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16" Padding="12,8">
+                                <Border Grid.Row="0" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="16" Padding="12,8">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="62"/>
@@ -396,22 +397,22 @@
                                                 </Ellipse.RenderTransform>
                                             </Ellipse>
                                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                                <TextBlock x:Name="TelemetryFpsText" Text="165" Foreground="#F1F5F9" FontSize="13.5" FontWeight="Bold" HorizontalAlignment="Center" LineHeight="14"/>
+                                                <TextBlock x:Name="TelemetryFpsText" Text="165" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="13.5" FontWeight="Bold" HorizontalAlignment="Center" LineHeight="14"/>
                                                 <TextBlock x:Name="TelemetryRingUnit" Text="FPS" Foreground="#10B981" FontSize="8" FontWeight="Bold" HorizontalAlignment="Center"/>
                                             </StackPanel>
                                         </Grid>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,0,0">
                                             <DockPanel Margin="0,0,0,3">
-                                                <TextBlock x:Name="PerfHeaderText" Text="TELEMETRY" Foreground="#94A3B8" FontSize="9" FontWeight="Bold"/>
+                                                <TextBlock x:Name="PerfHeaderText" Text="TELEMETRY" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="9" FontWeight="Bold"/>
                                                 <Ellipse Width="5.5" Height="5.5" Fill="#10B981" HorizontalAlignment="Right"/>
                                             </DockPanel>
-                                            <TextBlock x:Name="TelemetryDetailText" Text="GPU 14% (58°C) · CPU 24% (54°C)" Foreground="#CBD5E1" FontSize="11" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="TelemetryDetailText" Text="GPU 14% (58°C) · CPU 24% (54°C)" Foreground="{DynamicResource ThemeIconBrush}" FontSize="11" TextWrapping="Wrap"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
 
                                 <!-- AI Agent Card -->
-                                <Border x:Name="AgentCardBorder" Grid.Row="2" Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="16" Padding="12,8">
+                                <Border x:Name="AgentCardBorder" Grid.Row="2" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="16" Padding="12,8">
                                     <Grid>
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto"/>
@@ -440,60 +441,60 @@
                         <!-- Row 4: 6-Tile Floating Quick Actions Row (Volume, Timer, Wi-Fi, Bluetooth, Capture, WhatsApp) -->
                         <UniformGrid Grid.Row="4" Columns="6" Rows="1">
                             <!-- 1. Interactive Volume Tile with Rounded Subtle Fill + Bottom Indicator + Mouse Wheel Scroll -->
-                            <Border x:Name="StripVolumeBorder" Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Margin="0,0,6,0" Cursor="Hand"
+                            <Border x:Name="StripVolumeBorder" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="12" Margin="0,0,6,0" Cursor="Hand"
                                     MouseLeftButtonUp="OpenSoundTabBtn_Click" MouseWheel="StripVolumeBorder_MouseWheel" ToolTip="Scroll to adjust volume · Click for Sound &amp; Mixer">
                                 <Grid>
                                     <Border x:Name="StripVolumeFill" HorizontalAlignment="Left" Width="50" CornerRadius="11" Background="{DynamicResource ThemeAccentSoftBrush}"/>
                                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                         <Path x:Name="StripVolumeIcon" Data="{StaticResource IconVolumeHigh}" Fill="#34D399" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                            <TextBlock x:Name="StripVolumeLabel" Text="Vol" Foreground="#CBD5E1" FontSize="10.5" FontWeight="SemiBold"/>
-                                            <TextBlock x:Name="StripVolumePct" Text="50%" Foreground="#94A3B8" FontSize="10.5" FontWeight="SemiBold" Margin="3,0,0,0"/>
+                                            <TextBlock x:Name="StripVolumeLabel" Text="Vol" Foreground="{DynamicResource ThemeIconBrush}" FontSize="10.5" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="StripVolumePct" Text="50%" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" Margin="3,0,0,0"/>
                                         </StackPanel>
                                     </StackPanel>
                                 </Grid>
                             </Border>
 
                             <!-- 2. Focus Timer Tile -->
-                            <Button Style="{StaticResource PillButton}" Background="#CC161A21" BorderBrush="#1AFFFFFF" Padding="4,4" Margin="0,0,6,0" Click="OpenTimerTabBtn_Click">
+                            <Button Style="{StaticResource PillButton}" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" Padding="4,4" Margin="0,0,6,0" Click="OpenTimerTabBtn_Click">
                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                    <Path Data="{StaticResource IconTimer}" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                    <Path Data="{StaticResource IconTimer}" Fill="{DynamicResource ThemeIconBrush}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                         <TextBlock x:Name="StripTimerLabel" Text="Timer" Visibility="Collapsed"/>
-                                        <TextBlock x:Name="StripTimerVal" Text="25:00" Foreground="#CBD5E1" FontSize="10.5" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="StripTimerVal" Text="25:00" Foreground="{DynamicResource ThemeIconBrush}" FontSize="10.5" FontWeight="SemiBold"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Button>
 
                             <!-- 3. Wi-Fi Tile -->
-                            <Button Style="{StaticResource PillButton}" Background="#CC161A21" BorderBrush="#1AFFFFFF" Padding="4,4" Margin="0,0,6,0" Click="OpenWifiTabBtn_Click">
+                            <Button Style="{StaticResource PillButton}" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" Padding="4,4" Margin="0,0,6,0" Click="OpenWifiTabBtn_Click">
                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <Path Data="{StaticResource IconWifi}" Fill="#34D399" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
-                                    <TextBlock x:Name="StripWifiText" Text="Wi-Fi" Foreground="#CBD5E1" FontSize="10.5" FontWeight="SemiBold" MaxWidth="82" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="StripWifiText" Text="Wi-Fi" Foreground="{DynamicResource ThemeIconBrush}" FontSize="10.5" FontWeight="SemiBold" MaxWidth="82" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
 
                             <!-- 4. Bluetooth Tile -->
-                            <Button Style="{StaticResource PillButton}" Background="#CC161A21" BorderBrush="#1AFFFFFF" Padding="4,4" Margin="0,0,6,0" Click="OpenBluetoothBtn_Click">
+                            <Button Style="{StaticResource PillButton}" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" Padding="4,4" Margin="0,0,6,0" Click="OpenBluetoothBtn_Click">
                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                    <Path Data="{StaticResource IconBluetooth}" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
-                                    <TextBlock Text="Bluetooth" Foreground="#94A3B8" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <Path Data="{StaticResource IconBluetooth}" Fill="{DynamicResource ThemeIconBrush}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                    <TextBlock Text="Bluetooth" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
 
                             <!-- 5. Screen Capture Tile -->
-                            <Button Style="{StaticResource PillButton}" Background="#CC161A21" BorderBrush="#1AFFFFFF" Padding="4,4" Margin="0,0,6,0" Click="ScreenshotBtn_Click">
+                            <Button Style="{StaticResource PillButton}" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" Padding="4,4" Margin="0,0,6,0" Click="ScreenshotBtn_Click">
                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                    <Path Data="{StaticResource IconCamera}" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
-                                    <TextBlock Text="Capture" Foreground="#94A3B8" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <Path Data="{StaticResource IconCamera}" Fill="{DynamicResource ThemeIconBrush}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                    <TextBlock Text="Capture" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
 
                             <!-- 6. WhatsApp Tile -->
-                            <Button Style="{StaticResource PillButton}" Background="#CC161A21" BorderBrush="#1AFFFFFF" Padding="4,4" Margin="0" Click="TestWhatsAppBtn_Click">
+                            <Button Style="{StaticResource PillButton}" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" Padding="4,4" Margin="0" Click="TestWhatsAppBtn_Click">
                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                    <Path Data="{StaticResource IconWhatsApp}" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
-                                    <TextBlock Text="WhatsApp" Foreground="#94A3B8" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <Path Data="{StaticResource IconWhatsApp}" Fill="{DynamicResource ThemeIconBrush}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                    <TextBlock Text="WhatsApp" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                         </UniformGrid>
@@ -509,23 +510,23 @@
                         <DockPanel>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Data="{StaticResource IconVolumeHigh}" Fill="{DynamicResource ThemeAccentBrush}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,7,0"/>
-                                <TextBlock Text="Sound &amp; Audio Mixer" Foreground="#F1F5F9" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock Text="Sound &amp; Audio Mixer" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                             <Button Style="{StaticResource CircleIconButton}" HorizontalAlignment="Right" Click="BackToHomeBtn_Click">
-                                <Path Data="{StaticResource IconClose}" Fill="#CBD5E1" Width="11" Height="11" Stretch="Uniform"/>
+                                <Path Data="{StaticResource IconClose}" Fill="{DynamicResource ThemeIconBrush}" Width="11" Height="11" Stretch="Uniform"/>
                             </Button>
                         </DockPanel>
 
                         <!-- Master Volume Card -->
-                        <Border Grid.Row="1" Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,7" Margin="0,5">
+                        <Border Grid.Row="1" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,7" Margin="0,5">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="*"/>
                                 </Grid.RowDefinitions>
                                 <DockPanel>
-                                    <TextBlock Text="MASTER VOLUME" Foreground="#94A3B8" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="SoundMasterPercent" Text="50%" Foreground="#F1F5F9" FontFamily="Consolas" FontSize="14" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                    <TextBlock Text="MASTER VOLUME" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="SoundMasterPercent" Text="50%" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontFamily="Consolas" FontSize="14" FontWeight="Bold" HorizontalAlignment="Right"/>
                                 </DockPanel>
                                 <Grid Grid.Row="1" Margin="0,5,0,0">
                                     <Grid.ColumnDefinitions>
@@ -537,7 +538,7 @@
                                     </Button>
 
                                     <!-- Interactive Matte Obsidian Pill Track -->
-                                    <Border x:Name="MasterVolTrack" Grid.Column="1" Height="26" Background="#0C0E11" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="13"
+                                    <Border x:Name="MasterVolTrack" Grid.Column="1" Height="26" Background="{DynamicResource ThemeSubSurfaceBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="13"
                                             ClipToBounds="True" Cursor="Hand"
                                             MouseLeftButtonDown="MasterVolTrack_MouseDown"
                                             MouseMove="MasterVolTrack_MouseMove"
@@ -559,17 +560,17 @@
                                 <ColumnDefinition Width="8"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,7">
+                            <Border Grid.Column="0" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="10,7">
                                 <DockPanel>
-                                    <TextBlock DockPanel.Dock="Top" Text="OUTPUT DEVICES" Foreground="#94A3B8" FontSize="9.5" FontWeight="Bold" Margin="0,0,0,5"/>
+                                    <TextBlock DockPanel.Dock="Top" Text="OUTPUT DEVICES" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="9.5" FontWeight="Bold" Margin="0,0,0,5"/>
                                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                                         <StackPanel x:Name="OutputDevicesPanel"/>
                                     </ScrollViewer>
                                 </DockPanel>
                             </Border>
-                            <Border Grid.Column="2" Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,7">
+                            <Border Grid.Column="2" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="10,7">
                                 <DockPanel>
-                                    <TextBlock DockPanel.Dock="Top" Text="APP VOLUME MIXER" Foreground="#94A3B8" FontSize="9.5" FontWeight="Bold" Margin="0,0,0,5"/>
+                                    <TextBlock DockPanel.Dock="Top" Text="APP VOLUME MIXER" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="9.5" FontWeight="Bold" Margin="0,0,0,5"/>
                                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                                         <StackPanel x:Name="AppSessionsPanel"/>
                                     </ScrollViewer>
@@ -587,7 +588,7 @@
                         <DockPanel>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Data="{StaticResource IconWifi}" Fill="#10B981" Width="14" Height="14" Stretch="Uniform" Margin="0,0,7,0"/>
-                                <TextBlock Text="Wi-Fi Networks" Foreground="#F1F5F9" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock Text="Wi-Fi Networks" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                 <Button Style="{StaticResource PillButton}" Margin="0,0,6,0" Click="WifiScanBtn_Click">
@@ -598,11 +599,11 @@
                                 </Button>
                                 <Button Content="Settings" Style="{StaticResource PillButton}" Margin="0,0,6,0" Click="WifiSettingsBtn_Click"/>
                                 <Button Style="{StaticResource CircleIconButton}" Click="BackToHomeBtn_Click">
-                                    <Path Data="{StaticResource IconClose}" Fill="#CBD5E1" Width="11" Height="11" Stretch="Uniform"/>
+                                    <Path Data="{StaticResource IconClose}" Fill="{DynamicResource ThemeIconBrush}" Width="11" Height="11" Stretch="Uniform"/>
                                 </Button>
                             </StackPanel>
                         </DockPanel>
-                        <Border Grid.Row="1" Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="10" Margin="0,8,0,0">
+                        <Border Grid.Row="1" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="10" Margin="0,8,0,0">
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel x:Name="WifiNetworksPanel"/>
                             </ScrollViewer>
@@ -621,13 +622,13 @@
                                 <Button x:Name="SubtabSwBtn" Content="Stopwatch" Style="{StaticResource PillButton}" Click="SubtabSwBtn_Click"/>
                             </StackPanel>
                             <Button Style="{StaticResource CircleIconButton}" HorizontalAlignment="Right" Click="BackToHomeBtn_Click">
-                                <Path Data="{StaticResource IconClose}" Fill="#CBD5E1" Width="11" Height="11" Stretch="Uniform"/>
+                                <Path Data="{StaticResource IconClose}" Fill="{DynamicResource ThemeIconBrush}" Width="11" Height="11" Stretch="Uniform"/>
                             </Button>
                         </DockPanel>
 
                         <StackPanel x:Name="TimerSubView" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center">
                             <TextBlock x:Name="TimerBigText" Text="25:00" Foreground="{DynamicResource ThemeAccentBrush}" FontFamily="Consolas" FontSize="44" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="TimerEndsText" Text="Ends at --:--" Foreground="#94A3B8" FontSize="11.5" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="TimerEndsText" Text="Ends at --:--" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="11.5" HorizontalAlignment="Center" Margin="0,0,0,8"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,10">
                                 <Button Content="+1m" Style="{StaticResource PillButton}" Margin="3,0" Tag="1" Click="TimerPreset_Click"/>
                                 <Button Content="5m" Style="{StaticResource PillButton}" Margin="3,0" Tag="5" Click="TimerPreset_Click"/>
@@ -648,16 +649,16 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                    <TextBlock x:Name="SwMainText" Text="00:00" Foreground="#F1F5F9" FontFamily="Consolas" FontSize="38" FontWeight="Bold"/>
+                                    <TextBlock x:Name="SwMainText" Text="00:00" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontFamily="Consolas" FontSize="38" FontWeight="Bold"/>
                                     <TextBlock x:Name="SwSubText" Text=".00" Foreground="{DynamicResource ThemeAccentBrush}" FontFamily="Consolas" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Bottom" Margin="2,0,0,5"/>
                                 </StackPanel>
-                                <TextBlock x:Name="SwLapText" Text="Lap 1 · 00:00.00" Foreground="#94A3B8" FontSize="11" HorizontalAlignment="Center" Margin="0,2,0,10"/>
+                                <TextBlock x:Name="SwLapText" Text="Lap 1 · 00:00.00" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="11" HorizontalAlignment="Center" Margin="0,2,0,10"/>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                     <Button x:Name="SwStartBtn" Content="Start" Style="{StaticResource AccentButton}" Width="84" Height="30" Margin="0,0,8,0" Click="SwStartBtn_Click"/>
                                     <Button x:Name="SwLapBtn" Content="Lap / Reset" Style="{StaticResource PillButton}" Width="88" Height="30" Click="SwLapBtn_Click"/>
                                 </StackPanel>
                             </StackPanel>
-                            <Border Grid.Column="1" Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="12" Padding="8">
+                            <Border Grid.Column="1" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="8">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                                     <StackPanel x:Name="SwLapsPanel"/>
                                 </ScrollViewer>
@@ -674,10 +675,10 @@
                         <DockPanel>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Data="{StaticResource IconSettings}" Fill="#10B981" Width="13" Height="13" Stretch="Uniform" Margin="0,0,7,0"/>
-                                <TextBlock Text="System Settings" Foreground="#F1F5F9" FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock Text="System Settings" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                             <Button Style="{StaticResource CircleIconButton}" HorizontalAlignment="Right" Click="BackToHomeBtn_Click">
-                                <Path Data="{StaticResource IconClose}" Fill="#CBD5E1" Width="11" Height="11" Stretch="Uniform"/>
+                                <Path Data="{StaticResource IconClose}" Fill="{DynamicResource ThemeIconBrush}" Width="11" Height="11" Stretch="Uniform"/>
                             </Button>
                         </DockPanel>
 
@@ -688,7 +689,7 @@
                             </Grid.ColumnDefinitions>
 
                             <!-- Left Sidebar Navigation -->
-                            <Border Grid.Column="0" BorderBrush="#1AFFFFFF" BorderThickness="0,0,1,0" Padding="0,0,10,0">
+                            <Border Grid.Column="0" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="0,0,1,0" Padding="0,0,10,0">
                                 <DockPanel>
                                     <!-- Bottom Exit App Trigger -->
                                     <Button DockPanel.Dock="Bottom" Style="{StaticResource PillButton}" Background="#1FF43F5E" BorderBrush="#4DF43F5E" Foreground="#FB7185" Height="30" Margin="0,8,0,0" Click="ExitAppBtn_Click">
@@ -700,31 +701,31 @@
                                         <Button x:Name="NavPerfBtn" Tag="0" Style="{StaticResource PillButton}" Background="#1AFFFFFF" BorderThickness="0" HorizontalContentAlignment="Left" Height="30" Padding="10,0" Margin="0,0,0,3" Click="SettingsNavBtn_Click">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Ellipse x:Name="NavPerfDot" Width="5.5" Height="5.5" Fill="#10B981" Margin="0,0,8,0"/>
-                                                <TextBlock Text="Performance" Foreground="#F1F5F9" FontSize="11.5" FontWeight="SemiBold"/>
+                                                <TextBlock Text="Performance" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold"/>
                                             </StackPanel>
                                         </Button>
                                         <Button x:Name="NavThemeBtn" Tag="1" Style="{StaticResource PillButton}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Left" Height="30" Padding="10,0" Margin="0,0,0,3" Click="SettingsNavBtn_Click">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Ellipse x:Name="NavThemeDot" Width="5.5" Height="5.5" Fill="Transparent" Margin="0,0,8,0"/>
-                                                <TextBlock Text="Theme" Foreground="#94A3B8" FontSize="11.5" FontWeight="Medium"/>
+                                                <TextBlock Text="Theme" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="11.5" FontWeight="Medium"/>
                                             </StackPanel>
                                         </Button>
                                         <Button x:Name="NavPillBtn" Tag="2" Style="{StaticResource PillButton}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Left" Height="30" Padding="10,0" Margin="0,0,0,3" Click="SettingsNavBtn_Click">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Ellipse x:Name="NavPillDot" Width="5.5" Height="5.5" Fill="Transparent" Margin="0,0,8,0"/>
-                                                <TextBlock Text="Pill" Foreground="#94A3B8" FontSize="11.5" FontWeight="Medium"/>
+                                                <TextBlock Text="Pill" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="11.5" FontWeight="Medium"/>
                                             </StackPanel>
                                         </Button>
                                         <Button x:Name="NavNotifBtn" Tag="3" Style="{StaticResource PillButton}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Left" Height="30" Padding="10,0" Margin="0,0,0,3" Click="SettingsNavBtn_Click">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Ellipse x:Name="NavNotifDot" Width="5.5" Height="5.5" Fill="Transparent" Margin="0,0,8,0"/>
-                                                <TextBlock Text="Notifications" Foreground="#94A3B8" FontSize="11.5" FontWeight="Medium"/>
+                                                <TextBlock Text="Notifications" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="11.5" FontWeight="Medium"/>
                                             </StackPanel>
                                         </Button>
                                         <Button x:Name="NavLangBtn" Tag="4" Style="{StaticResource PillButton}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Left" Height="30" Padding="10,0" Click="SettingsNavBtn_Click">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Ellipse x:Name="NavLangDot" Width="5.5" Height="5.5" Fill="Transparent" Margin="0,0,8,0"/>
-                                                <TextBlock Text="Language" Foreground="#94A3B8" FontSize="11.5" FontWeight="Medium"/>
+                                                <TextBlock Text="Language" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="11.5" FontWeight="Medium"/>
                                             </StackPanel>
                                         </Button>
                                     </StackPanel>
@@ -737,57 +738,57 @@
                                     <!-- SECTION 0: PERFORMANCE -->
                                     <StackPanel x:Name="SettingsSecPerf" Visibility="Visible">
                                         <!-- 3-Way Segmented Performance Profile -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
                                             <StackPanel>
                                                 <DockPanel Margin="0,0,0,8">
-                                                    <TextBlock Text="Performance Profile" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="Performance Profile" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
                                                     <TextBlock Text="DirectX · Native" Foreground="#10B981" FontFamily="Consolas" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                                 </DockPanel>
-                                                <Border Background="#0C0E11" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="10" Padding="3">
+                                                <Border Background="{DynamicResource ThemeSubSurfaceBrush}" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="10" Padding="3">
                                                     <UniformGrid Columns="3">
                                                         <Button x:Name="PerfPotatoBtn" Content="Potato" Style="{StaticResource PillButton}" BorderThickness="0" Height="28" Margin="1,0" Tag="Potato" Click="PerfModeBtn_Click"/>
                                                         <Button x:Name="PerfMidBtn" Content="Balanced" Style="{StaticResource AccentButton}" Height="28" Margin="1,0" Tag="Mid" Click="PerfModeBtn_Click"/>
                                                         <Button x:Name="PerfHighBtn" Content="High-End Boost" Style="{StaticResource PillButton}" BorderThickness="0" Height="28" Margin="1,0" Tag="HighEnd" Click="PerfModeBtn_Click"/>
                                                     </UniformGrid>
                                                 </Border>
-                                                <TextBlock x:Name="PerfModeDescText" Text="Active: Balanced · Smooth 60Hz animations" Foreground="#94A3B8" FontSize="10.5" Margin="2,7,0,0"/>
+                                                <TextBlock x:Name="PerfModeDescText" Text="Active: Balanced · Smooth 60Hz animations" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" Margin="2,7,0,0"/>
                                             </StackPanel>
                                         </Border>
 
                                         <!-- Game Mode Switch -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
                                             <StackPanel>
                                                 <DockPanel>
                                                     <StackPanel>
-                                                        <TextBlock Text="Game Mode" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="Game Mode" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
                                                         <TextBlock x:Name="GameModeStatusText" Text="Off · Standard Idle / Activity pill" Foreground="#10B981" FontSize="10.5" Margin="0,2,0,0"/>
                                                     </StackPanel>
                                                     <CheckBox x:Name="GameModeSettingsSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="False" HorizontalAlignment="Right" VerticalAlignment="Center" Click="GameModeBtn_Click"/>
                                                 </DockPanel>
                                                 <DockPanel x:Name="EnableLiveFpsRow" Margin="0,8,0,0" Visibility="Visible">
-                                                    <TextBlock x:Name="EnableLiveFpsText" Text="Live DXGI FPS requires one-time Windows permission" Foreground="#94A3B8" FontSize="10" VerticalAlignment="Center"/>
+                                                    <TextBlock x:Name="EnableLiveFpsText" Text="Live DXGI FPS requires one-time Windows permission" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10" VerticalAlignment="Center"/>
                                                     <Button x:Name="EnableLiveFpsBtn" Content="Enable Live FPS" Style="{StaticResource PillButton}" Height="24" Padding="10,0" HorizontalAlignment="Right" Click="EnableLiveFpsBtn_Click"/>
                                                 </DockPanel>
                                             </StackPanel>
                                         </Border>
 
                                         <!-- Launch on Windows Startup Switch -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
                                             <DockPanel>
                                                 <StackPanel>
-                                                    <TextBlock Text="Start with Windows" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="AutoStartStatusText" Text="Disabled · Launch manually" Foreground="#94A3B8" FontSize="10.5" Margin="0,2,0,0"/>
+                                                    <TextBlock Text="Start with Windows" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                                    <TextBlock x:Name="AutoStartStatusText" Text="Disabled · Launch manually" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <CheckBox x:Name="AutoStartSettingsSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="False" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleAutoStartBtn_Click"/>
                                             </DockPanel>
                                         </Border>
 
                                         <!-- Software Auto-Update Card -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10">
                                             <DockPanel>
                                                 <StackPanel>
-                                                    <TextBlock Text="Software Update" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="UpdateStatusText" Text="v2.0.3 · Up to date" Foreground="#94A3B8" FontSize="10.5" Margin="0,2,0,0"/>
+                                                    <TextBlock Text="Software Update" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                                    <TextBlock x:Name="UpdateStatusText" Text="v2.1.0 · Up to date" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <Button x:Name="UpdateActionBtn" Content="Check" Style="{StaticResource PillButton}" Height="28" Padding="14,0" HorizontalAlignment="Right" Click="UpdateActionBtn_Click"/>
                                             </DockPanel>
@@ -797,12 +798,12 @@
                                     <!-- SECTION 1: THEME (Visual Theme Widgets + Vinyl/Poster Toggle) -->
                                     <StackPanel x:Name="SettingsSecTheme" Visibility="Collapsed">
                                         <!-- Theme Widget Cards Grid -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="11,9" Margin="0,0,0,8">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="11,9" Margin="0,0,0,8">
                                             <StackPanel>
                                                 <DockPanel Margin="0,0,0,8">
                                                     <StackPanel VerticalAlignment="Center">
-                                                        <TextBlock Text="Themes" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                        <TextBlock x:Name="ActiveThemeText" Text="Active: Obsidian Minimal" Foreground="#94A3B8" FontSize="10"/>
+                                                        <TextBlock Text="Themes" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                                        <TextBlock x:Name="ActiveThemeText" Text="Active: Obsidian Minimal" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10"/>
                                                     </StackPanel>
                                                     <Button Content="Import .ditheme" Style="{StaticResource AccentButton}" Height="26" Padding="10,0" HorizontalAlignment="Right" Click="ImportThemeBtn_Click"/>
                                                 </DockPanel>
@@ -811,13 +812,13 @@
                                         </Border>
 
                                         <!-- Album Art Style: Vinyl Disc vs Poster Only -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="11,9" Margin="0,0,0,8">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="11,9" Margin="0,0,0,8">
                                             <DockPanel>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="Media Artwork Style" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="ArtStyleDescText" Text="Spinning vinyl disc with photo center" Foreground="#94A3B8" FontSize="10" Margin="0,1,0,0"/>
+                                                    <TextBlock Text="Media Artwork Style" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                                    <TextBlock x:Name="ArtStyleDescText" Text="Spinning vinyl disc with photo center" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10" Margin="0,1,0,0"/>
                                                 </StackPanel>
-                                                <Border Background="#0C0E11" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="9" Padding="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Border Background="{DynamicResource ThemeSubSurfaceBrush}" BorderBrush="#14FFFFFF" BorderThickness="1" CornerRadius="9" Padding="2" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                     <StackPanel Orientation="Horizontal">
                                                         <Button x:Name="ArtStyleVinylBtn" Content="Vinyl Disc" Style="{StaticResource AccentButton}" Height="24" Padding="9,0" Margin="0,0,2,0" Click="ArtStyleVinylBtn_Click"/>
                                                         <Button x:Name="ArtStylePosterBtn" Content="Poster Only" Style="{StaticResource PillButton}" BorderThickness="0" Height="24" Padding="9,0" Click="ArtStylePosterBtn_Click"/>
@@ -827,11 +828,11 @@
                                         </Border>
 
                                         <!-- Custom Background Photo Card -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="11,8" Margin="0,0,0,8">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="11,8" Margin="0,0,0,8">
                                             <DockPanel>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="Background Photo" Foreground="#F1F5F9" FontSize="11.5" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="BgPhotoStatusText" Text="None · Using theme gradient" Foreground="#94A3B8" FontSize="10" TextTrimming="CharacterEllipsis" MaxWidth="200"/>
+                                                    <TextBlock Text="Background Photo" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold"/>
+                                                    <TextBlock x:Name="BgPhotoStatusText" Text="None · Using theme gradient" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10" TextTrimming="CharacterEllipsis" MaxWidth="200"/>
                                                 </StackPanel>
                                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                     <Button x:Name="PickBgPhotoBtn" Content="Choose" Style="{StaticResource AccentButton}" Height="26" Padding="10,0" Margin="0,0,4,0" Click="PickBgPhotoBtn_Click"/>
@@ -840,11 +841,11 @@
                                             </DockPanel>
                                         </Border>
 
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="11,8">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="11,8">
                                             <DockPanel>
                                                 <StackPanel>
-                                                    <TextBlock Text="Preview Player" Foreground="#F1F5F9" FontSize="11.5" FontWeight="SemiBold"/>
-                                                    <TextBlock Text="Simulate playback for theme testing" Foreground="#94A3B8" FontSize="10"/>
+                                                    <TextBlock Text="Preview Player" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="Simulate playback for theme testing" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10"/>
                                                 </StackPanel>
                                                 <Button x:Name="MockMediaBtn" Content="Mock" Style="{StaticResource PillButton}" Height="26" Padding="12,0" HorizontalAlignment="Right" Click="ToggleMockMediaBtn_Click"/>
                                             </DockPanel>
@@ -854,13 +855,13 @@
                                     <!-- SECTION 2: PILL -->
                                     <StackPanel x:Name="SettingsSecPill" Visibility="Collapsed">
                                         <!-- Shape Mode: Dynamic Island vs MacBook Notch -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
                                             <DockPanel>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="Notch Style" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="NotchStyleDescText" Text="Floating pill below top edge" Foreground="#94A3B8" FontSize="10" Margin="0,2,0,0"/>
+                                                    <TextBlock Text="Notch Style" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                                    <TextBlock x:Name="NotchStyleDescText" Text="Floating pill below top edge" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10" Margin="0,2,0,0"/>
                                                 </StackPanel>
-                                                <Border Background="#0C0E11" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="9" Padding="2" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Border Background="{DynamicResource ThemeSubSurfaceBrush}" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="9" Padding="2" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                     <StackPanel Orientation="Horizontal">
                                                         <Button x:Name="ShapeIslandBtn" Content="Island" Style="{StaticResource AccentButton}" BorderThickness="0" Height="24" Padding="10,0" Click="ShapeIslandBtn_Click"/>
                                                         <Button x:Name="ShapeNotchBtn" Content="Notch" Style="{StaticResource PillButton}" BorderThickness="0" Height="24" Padding="10,0" Click="ShapeNotchBtn_Click"/>
@@ -869,30 +870,30 @@
                                             </DockPanel>
                                         </Border>
 
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
                                             <DockPanel>
                                                 <StackPanel>
-                                                    <TextBlock Text="Lyrics in minimized pill" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="MiniLyricsStatusText" Text="Showing synced lines when collapsed" Foreground="#94A3B8" FontSize="10.5" Margin="0,2,0,0"/>
+                                                    <TextBlock Text="Lyrics in minimized pill" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                                    <TextBlock x:Name="MiniLyricsStatusText" Text="Showing synced lines when collapsed" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <CheckBox x:Name="MiniLyricsSettingsSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleMiniLyricsBtn_Click"/>
                                             </DockPanel>
                                         </Border>
 
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10">
                                             <StackPanel>
-                                                <TextBlock Text="Collapsed Pill Modes" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                <TextBlock Text="Automatically switches between Idle (clock), Activity (spinning vinyl + EQ), and Game Mode (FPS + GPU/CPU)." Foreground="#94A3B8" FontSize="10.5" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                                <TextBlock Text="Collapsed Pill Modes" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                                <TextBlock Text="Automatically switches between Idle (clock), Activity (spinning vinyl + EQ), and Game Mode (FPS + GPU/CPU)." Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" TextWrapping="Wrap" Margin="0,4,0,0"/>
                                             </StackPanel>
                                         </Border>
                                     </StackPanel>
 
                                     <!-- SECTION 3: NOTIFICATIONS -->
                                     <StackPanel x:Name="SettingsSecNotif" Visibility="Collapsed">
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
                                             <DockPanel>
                                                 <StackPanel>
-                                                    <TextBlock Text="WhatsApp toast banner" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="WhatsApp toast banner" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
                                                     <TextBlock x:Name="WhatsAppToastStatusText" Text="Silenced during Game Mode" Foreground="#10B981" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <Button x:Name="ToggleWhatsAppBannerBtn" Content="Unhide" Style="{StaticResource PillButton}" Height="28" Padding="14,0" HorizontalAlignment="Right" Click="ToggleWhatsAppBannerBtn_Click"/>
@@ -900,10 +901,10 @@
                                         </Border>
 
                                         <!-- Antigravity AI Agent Hook Integration -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
                                             <DockPanel>
                                                 <StackPanel>
-                                                    <TextBlock Text="Antigravity Agent Bridge" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="Antigravity Agent Bridge" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
                                                     <TextBlock x:Name="AntigravityHookStatusText" Text="Connected · Live status &amp; Approve/Reject in Notch" Foreground="#10B981" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <CheckBox x:Name="AntigravityHookSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleAntigravityHookBtn_Click"/>
@@ -911,12 +912,12 @@
                                         </Border>
 
                                         <!-- Approval Sound Pack Picker with Live Preview -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10">
                                             <StackPanel>
                                                 <DockPanel Margin="0,0,0,8">
                                                     <StackPanel VerticalAlignment="Center">
-                                                        <TextBlock Text="Approval Sound Pack" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                        <TextBlock Text="Click any pack to select &amp; preview" Foreground="#94A3B8" FontSize="10"/>
+                                                        <TextBlock Text="Approval Sound Pack" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="Click any pack to select &amp; preview" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10"/>
                                                     </StackPanel>
                                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                         <Button Content="Accept" Style="{StaticResource PillButton}" Height="24" Padding="9,0" Margin="0,0,4,0" Click="PreviewApproveSoundBtn_Click"/>
@@ -938,11 +939,11 @@
 
                                     <!-- SECTION 4: LANGUAGE -->
                                     <StackPanel x:Name="SettingsSecLang" Visibility="Collapsed">
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10">
                                             <DockPanel>
                                                 <StackPanel>
-                                                    <TextBlock Text="Interface Language &amp; Direction" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock Text="Switch between English (LTR) and Arabic (RTL)" Foreground="#94A3B8" FontSize="10.5" Margin="0,2,0,0"/>
+                                                    <TextBlock Text="Interface Language &amp; Direction" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="Switch between English (LTR) and Arabic (RTL)" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <Button x:Name="LanguageToggleBtn" Content="English (LTR)" Style="{StaticResource PillButton}" Height="28" Padding="12,0" HorizontalAlignment="Right" Click="LanguageToggleBtn_Click"/>
                                             </DockPanel>
@@ -981,17 +982,17 @@
                                         <Image x:Name="LyricsPosterArt" Stretch="UniformToFill"/>
                                     </Border>
                                 </Grid>
-                                <TextBlock x:Name="LyricsDeckTitle" Text="Synced Lyrics" Foreground="#F1F5F9" FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="LyricsDeckTitle" Text="Synced Lyrics" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <TextBlock Text="Mini Pill" Foreground="#94A3B8" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Mini Pill" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                 <CheckBox x:Name="MiniLyricsDeckSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="True" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="Show/Hide lyrics in minimized pill mode" Click="ToggleMiniLyricsBtn_Click"/>
                                 <Button Style="{StaticResource CircleIconButton}" Click="BackToHomeBtn_Click">
-                                    <Path Data="{StaticResource IconClose}" Fill="#E8EAED" Width="11" Height="11" Stretch="Uniform"/>
+                                    <Path Data="{StaticResource IconClose}" Fill="{DynamicResource ThemeIconBrush}" Width="11" Height="11" Stretch="Uniform"/>
                                 </Button>
                             </StackPanel>
                         </DockPanel>
-                        <Border Grid.Row="1" Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="14,10" Margin="0,8,0,0">
+                        <Border Grid.Row="1" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="14,10" Margin="0,8,0,0">
                             <Grid>
                                 <!-- Empty / Retry State with Vinyl Watermark -->
                                 <StackPanel x:Name="LyricsEmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Visible">
@@ -1002,7 +1003,7 @@
                                         <Ellipse Width="18" Height="18" Stroke="#94A3B8" StrokeThickness="1.2"/>
                                         <Ellipse Width="5" Height="5" Fill="#94A3B8"/>
                                     </Grid>
-                                    <TextBlock x:Name="LyricsEmptyText" Text="No lyrics for this track" Foreground="#CBD5E1" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="LyricsEmptyText" Text="No lyrics for this track" Foreground="{DynamicResource ThemeIconBrush}" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                     <Button x:Name="RetryLyricsBtn" Content="Search again" Style="{StaticResource PillButton}" HorizontalAlignment="Center" Margin="0,10,0,0" Padding="14,5" Click="RetryLyricsBtn_Click"/>
                                 </StackPanel>
 

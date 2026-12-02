@@ -1118,6 +1118,110 @@ public partial class MainWindow : Window
         TransitionToState(_stateBeforeAlert == IslandState.Expanded ? IslandState.Expanded : DetermineCollapsedState());
     }
 
+    private bool? _lastLocalizedArabic;
+
+    private void ApplyFullLocalization(bool ar)
+    {
+        if (_lastLocalizedArabic == ar) return;
+        _lastLocalizedArabic = ar;
+
+        // Translate every labeled button & header across the whole HUD (Arabic RTL <-> English LTR)
+        AgentApproveBtn.Content = LocalizationService.Get("approve", ar);
+        AgentRejectBtn.Content = LocalizationService.Get("reject", ar);
+        AlertApproveBtn.Content = LocalizationService.Get("accept", ar);
+        AlertRejectBtn.Content = LocalizationService.Get("reject", ar);
+        PerfPotatoBtn.Content = LocalizationService.Get("perfPotato", ar);
+        PerfMidBtn.Content = LocalizationService.Get("perfMid", ar);
+        PerfHighBtn.Content = LocalizationService.Get("perfHighEnd", ar);
+        ArtStyleVinylBtn.Content = LocalizationService.Get("vinylDisc", ar);
+        ArtStylePosterBtn.Content = LocalizationService.Get("posterOnly", ar);
+        ShapeIslandBtn.Content = LocalizationService.Get("islandShape", ar);
+        ShapeNotchBtn.Content = LocalizationService.Get("notchShape", ar);
+        PickBgPhotoBtn.Content = LocalizationService.Get("choose", ar);
+        ClearBgPhotoBtn.Content = LocalizationService.Get("clear", ar);
+        RetryLyricsBtn.Content = LocalizationService.Get("searchAgain", ar);
+        EnableLiveFpsBtn.Content = LocalizationService.Get("enableLiveFps", ar);
+        SubtabTimerBtn.Content = LocalizationService.Get("timer", ar);
+        SubtabSwBtn.Content = LocalizationService.Get("stopwatch", ar);
+
+        // Translate Settings sidebar navigation labels
+        SetNavBtnLabel(NavPerfBtn, LocalizationService.Get("navPerf", ar));
+        SetNavBtnLabel(NavThemeBtn, LocalizationService.Get("navTheme", ar));
+        SetNavBtnLabel(NavPillBtn, LocalizationService.Get("navPill", ar));
+        SetNavBtnLabel(NavNotifBtn, LocalizationService.Get("navNotif", ar));
+        SetNavBtnLabel(NavLangBtn, LocalizationService.Get("navLang", ar));
+
+        // Walk visual tree to translate static labels inside Settings & Decks cleanly
+        TranslateVisualTreeTexts(RootContent, ar);
+    }
+
+    private static void SetNavBtnLabel(Button btn, string text)
+    {
+        if (btn.Content is StackPanel sp && sp.Children.Count > 1 && sp.Children[1] is TextBlock tb)
+            tb.Text = text;
+    }
+
+    private static readonly (string En, string Ar)[] StaticTranslations =
+    [
+        ("Dynamic Notch", "الشريط الذكي"),
+        ("System Settings", "إعدادات النظام"),
+        ("Sound & App Mixer", "الصوت ومازج التطبيقات"),
+        ("MASTER VOLUME", "مستوى الصوت العام"),
+        ("OUTPUT DEVICES", "أجهزة الإخراج"),
+        ("APP VOLUME MIXER", "مازج صوت التطبيقات"),
+        ("Wi-Fi Networks", "شبكات الواي فاي"),
+        ("Timer & Stopwatch", "المؤقت وساعة الإيقاف"),
+        ("Synced Lyrics", "كلمات متزامنة"),
+        ("Lyrics", "الكلمات"),
+        ("Mini Pill", "الشريط المصغّر"),
+        ("Performance Profile", "نمط الأداء"),
+        ("Game Mode", "وضع الألعاب"),
+        ("Start with Windows", "التشغيل مع ويندوز"),
+        ("Software Update", "تحديث البرنامج"),
+        ("Themes", "السمات"),
+        ("Media Artwork Style", "شكل غلاف الأغنية"),
+        ("Background Photo", "صورة الخلفية"),
+        ("Preview Player", "مشغّل تجريبي"),
+        ("Notch Style", "شكل الشريط"),
+        ("Lyrics in minimized pill", "الكلمات في الشريط المصغّر"),
+        ("Collapsed Pill Modes", "أوضاع الشريط المصغّر"),
+        ("WhatsApp toast banner", "إشعارات واتساب في ويندوز"),
+        ("Antigravity Agent Bridge", "جسر وكيل Antigravity"),
+        ("Approval Sound Pack", "أصوات الموافقة والرفض"),
+        ("Interface Language & Direction", "لغة الواجهة والاتجاه"),
+        ("Exit app", "إغلاق التطبيق"),
+        ("Bluetooth", "البلوتوث"),
+        ("Capture", "لقطة"),
+        ("WhatsApp", "واتساب"),
+        ("Import .ditheme", "استيراد .ditheme"),
+    ];
+
+    private static void TranslateVisualTreeTexts(DependencyObject parent, bool toArabic)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is TextBlock tb && !string.IsNullOrWhiteSpace(tb.Text))
+            {
+                foreach (var (en, ar) in StaticTranslations)
+                {
+                    if (toArabic && tb.Text == en) { tb.Text = ar; break; }
+                    if (!toArabic && tb.Text == ar) { tb.Text = en; break; }
+                }
+            }
+            else if (child is Button btn && btn.Content is string s && !string.IsNullOrWhiteSpace(s))
+            {
+                foreach (var (en, ar) in StaticTranslations)
+                {
+                    if (toArabic && s == en) { btn.Content = ar; break; }
+                    if (!toArabic && s == ar) { btn.Content = en; break; }
+                }
+            }
+            TranslateVisualTreeTexts(child, toArabic);
+        }
+    }
+
     private void RefreshAudioUi()
     {
         double effective = _audioService.IsMuted ? 0.0 : _audioService.Volume;
@@ -1291,7 +1395,8 @@ public partial class MainWindow : Window
         }
         NowPlayingHeader.Text = LocalizationService.Get("nowPlaying", ar);
         PerfHeaderText.Text = LocalizationService.Get("performance", ar);
-        LanguageToggleBtn.Content = $"{LocalizationService.Get("interfaceLang", ar)}: {LocalizationService.Get("langCode", ar)}";
+        LanguageToggleBtn.Content = LocalizationService.Get("langCode", ar);
+        ApplyFullLocalization(ar);
 
         if (t.HasRealFps)
         {
@@ -1425,8 +1530,37 @@ public partial class MainWindow : Window
         Color rawAccent = useAdaptive ? primary : staticAccent;
         // Soften only adaptive album colors; keep explicit .ditheme accent & background colors 100% faithful!
         Color activeAccent = useAdaptive ? BlendColor(rawAccent, Color.FromRgb(0x94, 0xA3, 0xB8), 0.18) : staticAccent;
-        Color surfaceTint = BlendColor(baseBg, Color.FromRgb(0xFF, 0xFF, 0xFF), 0.04);
-        Color borderTint = BlendColor(baseBg, activeAccent, 0.24);
+
+        // Detect Light / White themes and auto-adapt ALL fonts, icons, cards, and borders for crisp contrast!
+        bool hasBgPhoto = !string.IsNullOrWhiteSpace(_telemetryService.Telemetry.BackgroundPhotoPath) ||
+                          (!string.IsNullOrWhiteSpace(theme.IslandConfig.BackgroundImage) && !string.IsNullOrWhiteSpace(theme.BasePath));
+        double bgLum = (0.299 * baseBg.R + 0.587 * baseBg.G + 0.114 * baseBg.B) / 255.0;
+        bool isLightTheme = !hasBgPhoto && bgLum > 0.58;
+
+        Color customText = DynamicIslandThemeModel.ParseHex(theme.IslandConfig.TextHex, isLightTheme ? Color.FromRgb(0x0F, 0x17, 0x2A) : Color.FromRgb(0xF1, 0xF5, 0xF9));
+        double txtLum = (0.299 * customText.R + 0.587 * customText.G + 0.114 * customText.B) / 255.0;
+        // Ensure text always has strong contrast against the background (prevents white text on white theme!)
+        Color primaryText = Math.Abs(txtLum - bgLum) >= 0.35
+            ? customText
+            : (isLightTheme ? Color.FromRgb(0x0F, 0x17, 0x2A) : Color.FromRgb(0xF1, 0xF5, 0xF9));
+
+        Color mutedText = isLightTheme ? Color.FromRgb(0x47, 0x55, 0x69) : Color.FromRgb(0x94, 0xA3, 0xB8);
+        Color iconColor = isLightTheme ? Color.FromRgb(0x1E, 0x29, 0x3B) : Color.FromRgb(0xCB, 0xD5, 0xE1);
+        Color cardColor = isLightTheme
+            ? Color.FromArgb(0xE8, 0xFF, 0xFF, 0xFF)
+            : Color.FromArgb(0xCC,
+                (byte)Math.Clamp(baseBg.R + 6, 0, 255),
+                (byte)Math.Clamp(baseBg.G + 7, 0, 255),
+                (byte)Math.Clamp(baseBg.B + 9, 0, 255));
+        Color cardBorder = isLightTheme ? Color.FromArgb(0x24, 0x0F, 0x17, 0x2A) : Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF);
+        Color subSurface = isLightTheme ? Color.FromArgb(0x14, 0x0F, 0x17, 0x2A) : Color.FromRgb(0x0C, 0x0E, 0x11);
+        Color dividerCol = isLightTheme ? Color.FromArgb(0x22, 0x0F, 0x17, 0x2A) : Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF);
+        Color surfaceTint = isLightTheme
+            ? BlendColor(baseBg, Color.FromRgb(0x0F, 0x17, 0x2A), 0.06)
+            : BlendColor(baseBg, Color.FromRgb(0xFF, 0xFF, 0xFF), 0.05);
+        Color borderTint = isLightTheme
+            ? BlendColor(baseBg, Color.FromRgb(0x0F, 0x17, 0x2A), 0.18)
+            : BlendColor(baseBg, activeAccent, 0.24);
 
         // Compute readable foreground on accent buttons & switches
         double lum = (0.299 * activeAccent.R + 0.587 * activeAccent.G + 0.114 * activeAccent.B) / 255.0;
@@ -1441,6 +1575,17 @@ public partial class MainWindow : Window
         res["ThemeAccentBorderBrush"] = FrozenBrush(Color.FromArgb(90, activeAccent.R, activeAccent.G, activeAccent.B));
         res["ThemeSurfaceBrush"] = FrozenBrush(surfaceTint);
         res["ThemeBorderBrush"] = FrozenBrush(borderTint);
+        res["ThemeCardBrush"] = FrozenBrush(cardColor);
+        res["ThemeCardBorderBrush"] = FrozenBrush(cardBorder);
+        res["ThemeTextPrimaryBrush"] = FrozenBrush(primaryText);
+        res["ThemeTextMutedBrush"] = FrozenBrush(mutedText);
+        res["ThemeIconBrush"] = FrozenBrush(iconColor);
+        res["ThemeSubSurfaceBrush"] = FrozenBrush(subSurface);
+        res["ThemeDividerBrush"] = FrozenBrush(dividerCol);
+
+        IdleCenterBar.Background = FrozenBrush(isLightTheme
+            ? Color.FromArgb(0x99, 0x0F, 0x17, 0x2A)
+            : Color.FromArgb(0xA6, 0xFF, 0xFF, 0xFF));
 
         if (useAdaptive)
         {

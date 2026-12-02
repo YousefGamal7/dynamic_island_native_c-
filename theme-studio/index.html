@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dynamic Notch — Theme Studio (.ditheme Builder)</title>
   <link rel="icon" href="../Assets/app_icon.jpg" type="image/jpeg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       --canvas: #0c0e11;
@@ -316,10 +319,19 @@
     }
     @media (max-width: 640px) { .hud-bento { grid-template-columns: 1fr; } }
     .hud-card {
-      background: rgba(22, 26, 33, 0.78);
-      border: 1px solid rgba(255,255,255,0.09);
+      background: var(--t-card-bg, rgba(22, 26, 33, 0.78));
+      border: 1px solid var(--t-card-border, rgba(255,255,255,0.09));
       border-radius: 16px;
       padding: 12px;
+    }
+    .light-preview .hud-icon-btn {
+      background: rgba(15,23,42,0.07); border-color: rgba(15,23,42,0.14); color: #1e293b;
+    }
+    .light-preview .hud-tile {
+      background: rgba(255,255,255,0.82); border-color: rgba(15,23,42,0.12); color: #334155;
+    }
+    .light-preview .idle-breath-bar {
+      background: rgba(15,23,42,0.65);
     }
     .hud-quick-row {
       display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px;
@@ -954,9 +966,15 @@
       r.setProperty('--t-accent-soft', `rgba(${acc.r}, ${acc.g}, ${acc.b}, 0.13)`);
       r.setProperty('--t-accent-border', `rgba(${acc.r}, ${acc.g}, ${acc.b}, 0.34)`);
       r.setProperty('--t-accent-text', accText);
-      r.setProperty('--t-text', state.txt);
+      const bgLum = (0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b) / 255;
+      const isLight = bgLum > 0.58;
+      const effText = isLight ? '#0f172a' : state.txt;
+      r.setProperty('--t-text', effText);
       r.setProperty('--t-radius', state.radius + 'px');
       r.setProperty('--t-exp-h', state.expH + 'px');
+      r.setProperty('--t-card-bg', isLight ? 'rgba(255,255,255,0.86)' : 'rgba(22, 26, 33, 0.78)');
+      r.setProperty('--t-card-border', isLight ? 'rgba(15,23,42,0.14)' : 'rgba(255,255,255,0.09)');
+      document.getElementById('previewStage').classList.toggle('light-preview', isLight);
       r.setProperty('--t-idle-h', state.idleH + 'px');
 
       document.getElementById('valOpacity').textContent = Math.round(state.opacity * 100) + '%';

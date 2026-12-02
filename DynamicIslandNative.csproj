@@ -11,7 +11,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>DynamicIsland</AssemblyName>
     <RootNamespace>DynamicIslandNative</RootNamespace>
-    <Version>2.0.3</Version>
+    <Version>2.1.0</Version>
     <Product>Dynamic Notch</Product>
     <Company>Yousef Gamal</Company>
     <Authors>Yousef Gamal</Authors>
@@ -30,5 +30,9 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\Fonts\*.ttf" />
+  </ItemGroup>
 
 </Project>

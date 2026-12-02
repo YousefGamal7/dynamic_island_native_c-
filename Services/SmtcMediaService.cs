@@ -445,7 +445,37 @@ public sealed class SmtcMediaService : IDisposable
             bmp.Freeze();
             return bmp;
         }
-        catch { return null; }
+        catch
+        {
+            // Fallback via WIC BitmapDecoder (handles WebP / HEIC / Apple Music WinRT streams)
+            try
+            {
+                using var ms = new MemoryStream(bytes);
+                var decoder = System.Windows.Media.Imaging.BitmapDecoder.Create(
+                    ms,
+                    System.Windows.Media.Imaging.BitmapCreateOptions.IgnoreColorProfile,
+                    System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                if (decoder.Frames.Count > 0)
+                {
+                    using var pngMs = new MemoryStream();
+                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    encoder.Frames.Add(decoder.Frames[0]);
+                    encoder.Save(pngMs);
+                    pngMs.Position = 0;
+
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.DecodePixelWidth = 128;
+                    bmp.StreamSource = pngMs;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    return bmp;
+                }
+            }
+            catch { }
+            return null;
+        }
     }
 
     private static (Color Primary, Color Secondary) ExtractDualToneColors(byte[] bytes)

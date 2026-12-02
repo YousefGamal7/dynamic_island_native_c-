@@ -124,6 +124,12 @@ public sealed class ThemePackageService
             ThemeName = "Arasaka Red",
             IslandConfig = new IslandConfig { BackgroundHex = "#12080A", AccentHex = "#EF4444", TextHex = "#FFF1F2", BorderRadius = 20 }
         });
+        WritePresetIfMissing("pure_white", new DynamicIslandThemeModel
+        {
+            ThemeName = "Pure White",
+            AdaptiveColors = new AdaptiveColorsConfig { Enabled = false },
+            IslandConfig = new IslandConfig { BackgroundHex = "#F8FAFC", AccentHex = "#0F172A", TextHex = "#0F172A", BorderRadius = 22, Opacity = 0.96 }
+        });
     }
 
     private void WritePresetIfMissing(string folder, DynamicIslandThemeModel model)
