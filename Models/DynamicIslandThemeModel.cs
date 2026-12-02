@@ -22,6 +22,7 @@ public sealed class IslandConfig
     [JsonPropertyName("idleHeight")] public double IdleHeight { get; set; } = 38.0;
     [JsonPropertyName("expandedHeight")] public double ExpandedHeight { get; set; } = 300.0;
     [JsonPropertyName("opacity")] public double Opacity { get; set; } = 0.96;
+    [JsonPropertyName("backgroundImage")] public string? BackgroundImage { get; set; }
 }
 
 public sealed class DynamicIslandThemeModel

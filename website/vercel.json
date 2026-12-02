@@ -1,0 +1,7 @@
+{
+  "redirects": [
+    { "source": "/theme-studio", "destination": "/studio/", "permanent": true },
+    { "source": "/theme-studio/", "destination": "/studio/", "permanent": true },
+    { "source": "/theme-studio/index.html", "destination": "/studio/", "permanent": true }
+  ]
+}

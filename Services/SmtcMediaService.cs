@@ -243,21 +243,29 @@ public sealed class SmtcMediaService : IDisposable
 
             string trackKey = $"{title}|{artist}|{album}";
             bool trackChanged = trackKey != _lastTrackKey;
+            if (trackChanged) _lastTrackChangeUtc = DateTime.UtcNow;
+
             byte[]? thumbBytes = trackChanged ? null : _state.ThumbnailBytes;
             BitmapImage? thumbImg = trackChanged ? null : _state.ThumbnailImage;
             Color posterColor = trackChanged ? Color.FromRgb(0xA8, 0x55, 0xF7) : _state.PosterColor;
             Color secondaryColor = trackChanged ? Color.FromRgb(0x3B, 0x07, 0x64) : _state.SecondaryPosterColor;
 
-            if (trackChanged)
+            // Apple Music & UWP apps often deliver the real thumbnail 300-1500ms AFTER the title changes,
+            // so re-check props.Thumbnail on track change, when missing, or during the first 4 seconds.
+            bool shouldCheckThumb = trackChanged || thumbImg == null || (DateTime.UtcNow - _lastTrackChangeUtc).TotalSeconds < 4.5;
+            if (trackChanged) _lastTrackKey = trackKey;
+
+            if (shouldCheckThumb && props?.Thumbnail != null)
             {
-                _lastTrackKey = trackKey;
-                if (props?.Thumbnail != null)
+                var freshBytes = await ReadThumbnailBytesAsync(props.Thumbnail);
+                if (freshBytes != null && freshBytes.Length > 0 && !AreThumbnailBytesSame(freshBytes, thumbBytes))
                 {
-                    thumbBytes = await ReadThumbnailBytesAsync(props.Thumbnail);
-                    if (thumbBytes != null)
+                    var decoded = CreateFrozenBitmap(freshBytes);
+                    if (decoded != null)
                     {
-                        thumbImg = CreateFrozenBitmap(thumbBytes);
-                        (posterColor, secondaryColor) = ExtractDualToneColors(thumbBytes);
+                        thumbBytes = freshBytes;
+                        thumbImg = decoded;
+                        (posterColor, secondaryColor) = ExtractDualToneColors(freshBytes);
                     }
                 }
             }
@@ -280,7 +288,7 @@ public sealed class SmtcMediaService : IDisposable
 
             StateChanged?.Invoke(_state);
 
-            if (trackChanged && thumbBytes == null)
+            if (trackChanged && thumbImg == null)
             {
                 _ = FetchOnlineArtworkFallbackAsync(title, artist);
             }
@@ -288,17 +296,31 @@ public sealed class SmtcMediaService : IDisposable
         catch { }
     }
 
+    private DateTime _lastTrackChangeUtc = DateTime.MinValue;
+
+    private static bool AreThumbnailBytesSame(byte[] a, byte[]? b)
+    {
+        if (b == null || a.Length != b.Length) return false;
+        int len = a.Length;
+        // Fast check: compare first 32 bytes, middle 16 bytes, and last 32 bytes
+        int head = Math.Min(32, len);
+        for (int i = 0; i < head; i++) if (a[i] != b[i]) return false;
+        int mid = len / 2;
+        for (int i = 0; i < 16 && (mid + i) < len; i++) if (a[mid + i] != b[mid + i]) return false;
+        for (int i = Math.Max(0, len - 32); i < len; i++) if (a[i] != b[i]) return false;
+        return true;
+    }
+
     private static async Task<byte[]?> ReadThumbnailBytesAsync(IRandomAccessStreamReference thumbRef)
     {
         try
         {
             using var stream = await thumbRef.OpenReadAsync();
-            if (stream == null || stream.Size == 0 || stream.Size > 4 * 1024 * 1024) return null;
-            var bytes = new byte[stream.Size];
-            using var reader = new DataReader(stream.GetInputStreamAt(0));
-            await reader.LoadAsync((uint)stream.Size);
-            reader.ReadBytes(bytes);
-            return bytes;
+            if (stream == null || stream.Size == 0 || stream.Size > 12 * 1024 * 1024) return null;
+            using var netStream = stream.AsStreamForRead();
+            using var ms = new MemoryStream((int)Math.Min(stream.Size, 2 * 1024 * 1024));
+            await netStream.CopyToAsync(ms);
+            return ms.Length > 0 ? ms.ToArray() : null;
         }
         catch { return null; }
     }
@@ -307,24 +329,47 @@ public sealed class SmtcMediaService : IDisposable
     {
         try
         {
-            var cleanTitle = title.Split('(')[0].Split('-')[0].Trim();
-            var query = Uri.EscapeDataString($"{artist} {cleanTitle}".Trim());
-            var jsonStr = await Http.GetStringAsync($"https://api.deezer.com/search?q={query}&limit=1");
-            using var doc = JsonDocument.Parse(jsonStr);
-            if (doc.RootElement.TryGetProperty("data", out var data) && data.GetArrayLength() > 0)
+            // Clean Apple Music's "Artist — Album" format and parenthetical suffixes
+            var cleanArtist = artist.Split('—')[0].Split('–')[0].Trim();
+            var cleanTitle = title.Split('(')[0].Split('[')[0].Trim();
+            var query = Uri.EscapeDataString($"{cleanArtist} {cleanTitle}".Trim());
+
+            string? coverUrl = null;
+            // 1. Try iTunes Search API first (exact Apple Music catalog match!)
+            try
             {
-                var album = data[0].GetProperty("album");
-                var coverUrl = album.TryGetProperty("cover_medium", out var cm) ? cm.GetString() : null;
-                if (!string.IsNullOrEmpty(coverUrl) && _state.Title == title)
+                var itunesJson = await Http.GetStringAsync($"https://itunes.apple.com/search?term={query}&media=music&limit=1");
+                using var idoc = JsonDocument.Parse(itunesJson);
+                if (idoc.RootElement.TryGetProperty("results", out var results) && results.GetArrayLength() > 0)
                 {
-                    var bytes = await Http.GetByteArrayAsync(coverUrl);
-                    var bmp = CreateFrozenBitmap(bytes);
+                    var art = results[0].TryGetProperty("artworkUrl100", out var a100) ? a100.GetString() : null;
+                    if (!string.IsNullOrEmpty(art))
+                        coverUrl = art.Replace("100x100bb", "300x300bb");
+                }
+            }
+            catch { }
+
+            // 2. Fallback to Deezer API
+            if (string.IsNullOrEmpty(coverUrl))
+            {
+                var jsonStr = await Http.GetStringAsync($"https://api.deezer.com/search?q={query}&limit=1");
+                using var doc = JsonDocument.Parse(jsonStr);
+                if (doc.RootElement.TryGetProperty("data", out var data) && data.GetArrayLength() > 0)
+                {
+                    var album = data[0].GetProperty("album");
+                    coverUrl = album.TryGetProperty("cover_medium", out var cm) ? cm.GetString() : null;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(coverUrl) && _state.Title == title && _state.ThumbnailImage == null)
+            {
+                var bytes = await Http.GetByteArrayAsync(coverUrl);
+                var bmp = CreateFrozenBitmap(bytes);
+                if (bmp != null && _state.Title == title)
+                {
                     var (primary, secondary) = ExtractDualToneColors(bytes);
-                    if (_state.Title == title)
-                    {
-                        _state = _state with { ThumbnailBytes = bytes, ThumbnailImage = bmp, PosterColor = primary, SecondaryPosterColor = secondary };
-                        StateChanged?.Invoke(_state);
-                    }
+                    _state = _state with { ThumbnailBytes = bytes, ThumbnailImage = bmp, PosterColor = primary, SecondaryPosterColor = secondary };
+                    StateChanged?.Invoke(_state);
                 }
             }
         }

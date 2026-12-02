@@ -1404,10 +1404,10 @@ public partial class MainWindow : Window
         ActiveThemeText.Text = $"Active: {theme.ThemeName}";
 
         Color rawAccent = useAdaptive ? primary : staticAccent;
-        // Soften overly saturated / harsh album colors so buttons & fills stay Matte Obsidian stealth
-        Color activeAccent = useAdaptive ? BlendColor(rawAccent, Color.FromRgb(0x94, 0xA3, 0xB8), 0.22) : staticAccent;
-        Color surfaceTint = BlendColor(Color.FromRgb(0x16, 0x1A, 0x21), activeAccent, 0.05);
-        Color borderTint = BlendColor(Color.FromRgb(0x28, 0x2E, 0x38), activeAccent, 0.14);
+        // Soften only adaptive album colors; keep explicit .ditheme accent & background colors 100% faithful!
+        Color activeAccent = useAdaptive ? BlendColor(rawAccent, Color.FromRgb(0x94, 0xA3, 0xB8), 0.18) : staticAccent;
+        Color surfaceTint = BlendColor(baseBg, Color.FromRgb(0xFF, 0xFF, 0xFF), 0.04);
+        Color borderTint = BlendColor(baseBg, activeAccent, 0.24);
 
         // Compute readable foreground on accent buttons & switches
         double lum = (0.299 * activeAccent.R + 0.587 * activeAccent.G + 0.114 * activeAccent.B) / 255.0;
@@ -1418,8 +1418,8 @@ public partial class MainWindow : Window
         var accentBrush = FrozenBrush(activeAccent);
         res["ThemeAccentBrush"] = accentBrush;
         res["ThemeAccentTextBrush"] = FrozenBrush(accentText);
-        res["ThemeAccentSoftBrush"] = FrozenBrush(Color.FromArgb(24, activeAccent.R, activeAccent.G, activeAccent.B));
-        res["ThemeAccentBorderBrush"] = FrozenBrush(Color.FromArgb(72, activeAccent.R, activeAccent.G, activeAccent.B));
+        res["ThemeAccentSoftBrush"] = FrozenBrush(Color.FromArgb(30, activeAccent.R, activeAccent.G, activeAccent.B));
+        res["ThemeAccentBorderBrush"] = FrozenBrush(Color.FromArgb(90, activeAccent.R, activeAccent.G, activeAccent.B));
         res["ThemeSurfaceBrush"] = FrozenBrush(surfaceTint);
         res["ThemeBorderBrush"] = FrozenBrush(borderTint);
 
@@ -1436,12 +1436,21 @@ public partial class MainWindow : Window
                 new System.Windows.Point(1, 1));
             grad.Freeze();
             IslandCapsule.Background = grad;
-            IslandCapsule.BorderBrush = FrozenBrush(Color.FromArgb(72, activeAccent.R, activeAccent.G, activeAccent.B));
+            IslandCapsule.BorderBrush = FrozenBrush(Color.FromArgb(85, activeAccent.R, activeAccent.G, activeAccent.B));
         }
         else
         {
             IslandCapsule.Background = FrozenBrush(Color.FromArgb(alpha, baseBg.R, baseBg.G, baseBg.B));
-            IslandCapsule.BorderBrush = FrozenBrush(Color.FromArgb(75, staticAccent.R, staticAccent.G, staticAccent.B));
+            IslandCapsule.BorderBrush = FrozenBrush(Color.FromArgb(110, staticAccent.R, staticAccent.G, staticAccent.B));
+        }
+
+        // If the active .ditheme bundles a background image and user hasn't picked a manual override, apply it!
+        if (string.IsNullOrWhiteSpace(_telemetryService.Telemetry.BackgroundPhotoPath))
+        {
+            string? themeBg = !string.IsNullOrWhiteSpace(theme.IslandConfig.BackgroundImage) && !string.IsNullOrWhiteSpace(theme.BasePath)
+                ? System.IO.Path.Combine(theme.BasePath, theme.IslandConfig.BackgroundImage)
+                : null;
+            ApplyBackgroundPhoto(themeBg);
         }
 
         WaveBar1.Background = accentBrush;
@@ -1944,21 +1953,48 @@ public partial class MainWindow : Window
         {
             try
             {
-                var bmp = new System.Windows.Media.Imaging.BitmapImage();
-                bmp.BeginInit();
-                bmp.UriSource = new Uri(normalized, UriKind.Absolute);
-                bmp.DecodePixelWidth = 680;
-                bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                bmp.EndInit();
-                bmp.Freeze();
+                byte[] imgBytes = System.IO.File.ReadAllBytes(normalized);
+                System.Windows.Media.Imaging.BitmapImage? bmp = null;
 
-                var brush = new ImageBrush(bmp) { Stretch = Stretch.UniformToFill };
-                brush.Freeze();
-                CapsulePhotoLayer.Background = brush;
-                CapsulePhotoLayer.Visibility = Visibility.Visible;
-                BgPhotoStatusText.Text = System.IO.Path.GetFileName(normalized);
-                ClearBgPhotoBtn.Visibility = Visibility.Visible;
-                return;
+                try
+                {
+                    var b = new System.Windows.Media.Imaging.BitmapImage();
+                    b.BeginInit();
+                    b.StreamSource = new System.IO.MemoryStream(imgBytes);
+                    b.DecodePixelWidth = 680;
+                    b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                    b.EndInit();
+                    b.Freeze();
+                    bmp = b;
+                }
+                catch
+                {
+                    // Fallback via GDI+ Bitmap -> PNG stream (handles tricky JPEG/BMP/EXIF encodings)
+                    using var rawMs = new System.IO.MemoryStream(imgBytes);
+                    using var gdi = new System.Drawing.Bitmap(rawMs);
+                    using var pngMs = new System.IO.MemoryStream();
+                    gdi.Save(pngMs, System.Drawing.Imaging.ImageFormat.Png);
+                    pngMs.Position = 0;
+                    var b = new System.Windows.Media.Imaging.BitmapImage();
+                    b.BeginInit();
+                    b.StreamSource = pngMs;
+                    b.DecodePixelWidth = 680;
+                    b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                    b.EndInit();
+                    b.Freeze();
+                    bmp = b;
+                }
+
+                if (bmp != null)
+                {
+                    var brush = new ImageBrush(bmp) { Stretch = Stretch.UniformToFill };
+                    brush.Freeze();
+                    CapsulePhotoLayer.Background = brush;
+                    CapsulePhotoLayer.Visibility = Visibility.Visible;
+                    BgPhotoStatusText.Text = System.IO.Path.GetFileName(normalized);
+                    ClearBgPhotoBtn.Visibility = Visibility.Visible;
+                    return;
+                }
             }
             catch { }
         }

@@ -870,6 +870,13 @@
     function handleBgPhoto(input) {
       const file = input.files && input.files[0];
       if (!file) return;
+      const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
+      state.bgPhotoName = `background.${ext || 'png'}`;
+
+      const bufReader = new FileReader();
+      bufReader.onload = (ev) => { state.bgPhotoBytes = new Uint8Array(ev.target.result); updateUI(); };
+      bufReader.readAsArrayBuffer(file);
+
       const reader = new FileReader();
       reader.onload = (e) => {
         const hud = document.querySelector('.hud-expanded');
@@ -881,11 +888,14 @@
     }
 
     function clearBgPhoto() {
+      state.bgPhotoName = null;
+      state.bgPhotoBytes = null;
       const hud = document.querySelector('.hud-expanded');
       hud.style.backgroundImage = '';
       hud.classList.remove('has-bg-photo');
       document.getElementById('inpBgPhoto').value = '';
       document.getElementById('btnClearBgPhoto').style.display = 'none';
+      updateUI();
     }
 
     function setArtStyle(posterOnly) {
@@ -925,7 +935,8 @@
           borderRadius: state.radius,
           idleHeight: state.idleH,
           expandedHeight: state.expH,
-          opacity: Number(state.opacity.toFixed(2))
+          opacity: Number(state.opacity.toFixed(2)),
+          ...(state.bgPhotoName ? { backgroundImage: state.bgPhotoName } : {})
         }
       };
     }
@@ -981,52 +992,67 @@
       return (crc ^ 0xFFFFFFFF) >>> 0;
     }
 
-    function createZipBlob(filename, contentStr) {
+    function createMultiFileZipBlob(files) {
       const enc = new TextEncoder();
-      const nameBytes = enc.encode(filename);
-      const dataBytes = enc.encode(contentStr);
-      const crc = crc32(dataBytes);
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
 
-      const localHeader = new Uint8Array(30 + nameBytes.length);
-      const lv = new DataView(localHeader.buffer);
-      lv.setUint32(0, 0x04034b50, true);
-      lv.setUint16(4, 20, true);
-      lv.setUint16(6, 0, true);
-      lv.setUint16(8, 0, true); // STORE
-      lv.setUint32(14, crc, true);
-      lv.setUint32(18, dataBytes.length, true);
-      lv.setUint32(22, dataBytes.length, true);
-      lv.setUint16(26, nameBytes.length, true);
-      localHeader.set(nameBytes, 30);
+      for (const f of files) {
+        const nameBytes = enc.encode(f.name);
+        const dataBytes = f.bytes;
+        const crc = crc32(dataBytes);
 
-      const centralOffset = localHeader.length + dataBytes.length;
-      const centralHeader = new Uint8Array(46 + nameBytes.length);
-      const cv = new DataView(centralHeader.buffer);
-      cv.setUint32(0, 0x02014b50, true);
-      cv.setUint16(4, 20, true);
-      cv.setUint16(6, 20, true);
-      cv.setUint16(10, 0, true);
-      cv.setUint32(16, crc, true);
-      cv.setUint32(20, dataBytes.length, true);
-      cv.setUint32(24, dataBytes.length, true);
-      cv.setUint16(28, nameBytes.length, true);
-      cv.setUint32(42, 0, true);
-      centralHeader.set(nameBytes, 46);
+        const localHeader = new Uint8Array(30 + nameBytes.length);
+        const lv = new DataView(localHeader.buffer);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0, true);
+        lv.setUint16(8, 0, true); // STORE
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, dataBytes.length, true);
+        lv.setUint32(22, dataBytes.length, true);
+        lv.setUint16(26, nameBytes.length, true);
+        localHeader.set(nameBytes, 30);
 
+        const centralHeader = new Uint8Array(46 + nameBytes.length);
+        const cv = new DataView(centralHeader.buffer);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, dataBytes.length, true);
+        cv.setUint32(24, dataBytes.length, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint32(42, offset, true);
+        centralHeader.set(nameBytes, 46);
+
+        localParts.push(localHeader, dataBytes);
+        centralParts.push(centralHeader);
+        offset += localHeader.length + dataBytes.length;
+      }
+
+      const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
       const endRecord = new Uint8Array(22);
       const ev = new DataView(endRecord.buffer);
       ev.setUint32(0, 0x06054b50, true);
-      ev.setUint16(8, 1, true);
-      ev.setUint16(10, 1, true);
-      ev.setUint32(12, centralHeader.length, true);
-      ev.setUint32(16, centralOffset, true);
+      ev.setUint16(8, files.length, true);
+      ev.setUint16(10, files.length, true);
+      ev.setUint32(12, centralSize, true);
+      ev.setUint32(16, offset, true);
 
-      return new Blob([localHeader, dataBytes, centralHeader, endRecord], { type: 'application/octet-stream' });
+      return new Blob([...localParts, ...centralParts, endRecord], { type: 'application/octet-stream' });
     }
 
     function downloadDitheme() {
+      const enc = new TextEncoder();
       const manifestJson = JSON.stringify(buildManifestObject(), null, 2);
-      const blob = createZipBlob('manifest.json', manifestJson);
+      const files = [{ name: 'manifest.json', bytes: enc.encode(manifestJson) }];
+      if (state.bgPhotoName && state.bgPhotoBytes) {
+        files.push({ name: state.bgPhotoName, bytes: state.bgPhotoBytes });
+      }
+      const blob = createMultiFileZipBlob(files);
       const slug = state.themeName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'custom_theme';
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1036,7 +1062,7 @@
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      showToast(`Exported ${slug}.ditheme — Import it in Settings → Theme`);
+      showToast(`Exported ${slug}.ditheme${state.bgPhotoName ? ' (with photo)' : ''} — Import in Settings → Theme`);
     }
 
     async function handleImportFile(e) {
