@@ -1060,24 +1060,28 @@ public partial class MainWindow : Window
         if (_currentState != IslandState.Alert) _stateBeforeAlert = _currentState;
         _activeAlert = evt;
 
-        Color accent = evt.Type switch
-        {
-            IslandEventType.WhatsApp => Color.FromRgb(0x25, 0xD3, 0x66),
-            IslandEventType.Success => Color.FromRgb(0x10, 0xB9, 0x81),
-            IslandEventType.Warning => Color.FromRgb(0xF5, 0x9E, 0x0B),
-            IslandEventType.Error => Color.FromRgb(0xEF, 0x44, 0x44),
-            IslandEventType.AgentApproval => Color.FromRgb(0x5E, 0xEA, 0xD4),
-            _ => Color.FromRgb(0x8B, 0x5C, 0xF6)
-        };
+        Color accent = string.Equals(evt.Source, "UPDATE", StringComparison.OrdinalIgnoreCase)
+            ? Color.FromRgb(0x10, 0xB9, 0x81)
+            : evt.Type switch
+            {
+                IslandEventType.WhatsApp => Color.FromRgb(0x25, 0xD3, 0x66),
+                IslandEventType.Success => Color.FromRgb(0x10, 0xB9, 0x81),
+                IslandEventType.Warning => Color.FromRgb(0xF5, 0x9E, 0x0B),
+                IslandEventType.Error => Color.FromRgb(0xEF, 0x44, 0x44),
+                IslandEventType.AgentApproval => Color.FromRgb(0x5E, 0xEA, 0xD4),
+                _ => Color.FromRgb(0x8B, 0x5C, 0xF6)
+            };
 
-        string iconKey = evt.Type switch
-        {
-            IslandEventType.WhatsApp => "IconWhatsApp",
-            IslandEventType.Success => "IconCheck",
-            IslandEventType.Warning => "IconAlert",
-            IslandEventType.Error => "IconClose",
-            _ => "IconSparkles"
-        };
+        string iconKey = !string.IsNullOrWhiteSpace(evt.IconName) && TryFindResource(evt.IconName) is Geometry
+            ? evt.IconName
+            : evt.Type switch
+            {
+                IslandEventType.WhatsApp => "IconWhatsApp",
+                IslandEventType.Success => "IconCheck",
+                IslandEventType.Warning => "IconAlert",
+                IslandEventType.Error => "IconClose",
+                _ => "IconSparkles"
+            };
 
         var brush = new SolidColorBrush(accent);
         AlertIconPath.Data = (Geometry)FindResource(iconKey);
@@ -2119,6 +2123,7 @@ public partial class MainWindow : Window
             Title = $"Dynamic Notch v{info.LatestVersion} Available",
             Message = summary,
             Type = IslandEventType.AgentApproval,
+            IconName = "IconDownload",
             IsApprovalRequired = true,
             OnApprove = () => _ = StartUpdateInstallAsync(),
             OnReject = () => { }

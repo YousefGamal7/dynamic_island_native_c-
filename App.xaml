@@ -26,6 +26,7 @@
         <Geometry x:Key="IconRefresh">M 17.65,6.35 C 16.2,4.9 14.21,4 12,4 C 7.58,4 4.01,7.58 4.01,12 C 4.01,16.42 7.58,20 12,20 C 15.73,20 18.84,17.45 19.73,14 H 17.65 C 16.83,16.33 14.61,18 12,18 C 8.69,18 6,15.31 6,12 C 6,8.69 8.69,6 12,6 C 13.66,6 15.14,6.69 16.22,7.78 L 13,11 H 20 V 4 L 17.65,6.35 Z</Geometry>
         <Geometry x:Key="IconLyrics">M 12,3 V 13.55 C 11.41,13.21 10.73,13 10,13 C 7.79,13 6,14.79 6,17 C 6,19.21 7.79,21 10,21 C 12.21,21 14,19.21 14,17 V 7 H 18 V 3 H 12 Z</Geometry>
         <Geometry x:Key="IconBellOff">M 12,22 C 13.1,22 14,21.1 14,20 H 10 C 10,21.1 10.9,22 12,22 Z M 18,16 V 11 C 18,7.93 16.36,5.36 13.5,4.68 V 4 C 13.5,3.17 12.83,2.5 12,2.5 C 11.17,2.5 10.5,3.17 10.5,4 V 4.68 C 9.9,4.82 9.35,5.05 8.84,5.35 L 18,14.51 V 16 Z M 4.27,3 L 3,4.27 L 6.38,7.65 C 6.13,8.69 6,9.81 6,11 V 16 L 4,18 V 19 H 17.73 L 19.73,21 L 21,19.73 L 4.27,3 Z</Geometry>
+        <Geometry x:Key="IconDownload">M 19,9 H 15 V 3 H 9 V 9 H 5 L 12,16 L 19,9 Z M 5,18 V 20 H 19 V 18 H 5 Z</Geometry>
 
         <!-- Dynamic Theme Brushes (Matte Obsidian Stealth defaults, updated live by .ditheme & Dual-Tone Album Art) -->
         <SolidColorBrush x:Key="ThemeAccentBrush" Color="#F43F5E"/>
