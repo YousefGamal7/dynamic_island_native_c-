@@ -272,34 +272,22 @@ public sealed class SmtcMediaService : IDisposable
             }
             else
             {
-                // For Apple Music for Windows (which omits SMTC timeline), read exact live position/duration via UI Automation!
-                var (uiaOk, uiaPos, uiaDur) = isAppleMusic
-                    ? _uiaBridge.TryReadTimeline(isAppleMusic: true, isAnghami: false)
-                    : (false, 0.0, 0.0);
-                if (uiaOk && uiaDur > 5.0)
+                // Non-blocking UIA timeline refresh for Apple Music for Windows (never blocks SMTC!)
+                if (isAppleMusic) TriggerBackgroundUiaTimelinePoll(isAppleMusic: true, isAnghami: false);
+
+                dur = _localKnownDurationSec > 1.0 ? _localKnownDurationSec : 180.0;
+                if (_wasPlayingLocal && !isPlaying)
                 {
-                    dur = uiaDur;
-                    pos = uiaPos;
-                    _localKnownDurationSec = dur;
-                    _localPosBaseSec = pos;
+                    _localPosBaseSec = Math.Min(dur, _localPosBaseSec + Math.Max(0, (DateTime.UtcNow - _localPosTimestampUtc).TotalSeconds));
                     _localPosTimestampUtc = DateTime.UtcNow;
                 }
-                else
+                else if (!_wasPlayingLocal && isPlaying)
                 {
-                    dur = _localKnownDurationSec > 1.0 ? _localKnownDurationSec : 180.0;
-                    if (_wasPlayingLocal && !isPlaying)
-                    {
-                        _localPosBaseSec = Math.Min(dur, _localPosBaseSec + Math.Max(0, (DateTime.UtcNow - _localPosTimestampUtc).TotalSeconds));
-                        _localPosTimestampUtc = DateTime.UtcNow;
-                    }
-                    else if (!_wasPlayingLocal && isPlaying)
-                    {
-                        _localPosTimestampUtc = DateTime.UtcNow;
-                    }
-                    pos = isPlaying
-                        ? Math.Min(dur, _localPosBaseSec + Math.Max(0, (DateTime.UtcNow - _localPosTimestampUtc).TotalSeconds))
-                        : _localPosBaseSec;
+                    _localPosTimestampUtc = DateTime.UtcNow;
                 }
+                pos = isPlaying
+                    ? Math.Min(dur, _localPosBaseSec + Math.Max(0, (DateTime.UtcNow - _localPosTimestampUtc).TotalSeconds))
+                    : _localPosBaseSec;
             }
             _wasPlayingLocal = isPlaying;
 
@@ -356,8 +344,37 @@ public sealed class SmtcMediaService : IDisposable
     }
 
     private readonly MediaPlayerUiaBridge _uiaBridge = new();
+    private int _uiaPolling;
     private string _lastOnlineArtAttemptKey = string.Empty;
     private DateTime _lastTrackChangeUtc = DateTime.MinValue;
+
+    private void TriggerBackgroundUiaTimelinePoll(bool isAppleMusic, bool isAnghami)
+    {
+        if (Interlocked.CompareExchange(ref _uiaPolling, 1, 0) != 0) return;
+        string expectedTitle = _state.Title;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var (ok, pos, dur) = _uiaBridge.TryReadTimeline(isAppleMusic, isAnghami);
+                if (ok && dur > 5.0 && _state.HasActiveSession && _state.Title == expectedTitle)
+                {
+                    bool changed = Math.Abs(_state.DurationSeconds - dur) >= 1.0 ||
+                                   Math.Abs(_state.PositionSeconds - pos) >= 1.8;
+                    if (changed)
+                    {
+                        _localKnownDurationSec = dur;
+                        _localPosBaseSec = pos;
+                        _localPosTimestampUtc = DateTime.UtcNow;
+                        _state = _state with { PositionSeconds = pos, DurationSeconds = dur };
+                        StateChanged?.Invoke(_state);
+                    }
+                }
+            }
+            catch { }
+            finally { Interlocked.Exchange(ref _uiaPolling, 0); }
+        });
+    }
     private double _localPosBaseSec;
     private DateTime _localPosTimestampUtc = DateTime.UtcNow;
     private double _localKnownDurationSec;
@@ -570,7 +587,8 @@ public sealed class SmtcMediaService : IDisposable
                     if (string.IsNullOrEmpty(winTitle) || winTitle.Equals("Anghami", StringComparison.OrdinalIgnoreCase))
                         continue;
 
-                    bool isPlaying = winTitle.StartsWith("▶") || winTitle.StartsWith("►") || winTitle.StartsWith("▸");
+                    // Anghami Desktop shows "Song Title - Artist" (with or without ▶) while playing, or "⏸ ..." when paused
+                    bool isPlaying = !winTitle.StartsWith("⏸");
                     string cleaned = winTitle.TrimStart('▶', '►', '▸', ' ', '⏸', '|');
                     int dashIdx = cleaned.IndexOf(" - ", StringComparison.Ordinal);
                     if (dashIdx <= 0) continue;
@@ -584,12 +602,10 @@ public sealed class SmtcMediaService : IDisposable
                     bool trackChanged = trackKey != _lastTrackKey;
                     bool statusChanged = _state.IsPlaying != isPlaying || !_state.HasActiveSession;
 
-                    var uia = _uiaBridge.TryReadTimeline(isAppleMusic: false, isAnghami: true);
-                    bool uiaDrift = uia.Ok && uia.DurationSeconds > 5.0 &&
-                                    (Math.Abs(_state.PositionSeconds - uia.PositionSeconds) >= 1.5 ||
-                                     Math.Abs(_state.DurationSeconds - uia.DurationSeconds) >= 1.0);
+                    // Refresh Anghami timeline asynchronously in the background (never blocks showing the song!)
+                    TriggerBackgroundUiaTimelinePoll(isAppleMusic: false, isAnghami: true);
 
-                    if (trackChanged || statusChanged || uiaDrift)
+                    if (trackChanged || statusChanged)
                     {
                         if (trackChanged)
                         {
@@ -597,12 +613,6 @@ public sealed class SmtcMediaService : IDisposable
                             _localPosBaseSec = 0;
                             _localPosTimestampUtc = DateTime.UtcNow;
                             _localKnownDurationSec = 0;
-                        }
-                        else if (uia.Ok && uia.DurationSeconds > 5.0)
-                        {
-                            _localKnownDurationSec = uia.DurationSeconds;
-                            _localPosBaseSec = uia.PositionSeconds;
-                            _localPosTimestampUtc = DateTime.UtcNow;
                         }
                         else
                         {
@@ -618,12 +628,8 @@ public sealed class SmtcMediaService : IDisposable
                         }
                         _wasPlayingLocal = isPlaying;
 
-                        double dur = uia.Ok && uia.DurationSeconds > 5.0
-                            ? uia.DurationSeconds
-                            : (_localKnownDurationSec > 1.0 ? _localKnownDurationSec : 200.0);
-                        double pos = uia.Ok && uia.DurationSeconds > 5.0
-                            ? uia.PositionSeconds
-                            : Math.Clamp(_localPosBaseSec, 0, dur);
+                        double dur = _localKnownDurationSec > 1.0 ? _localKnownDurationSec : 200.0;
+                        double pos = Math.Clamp(_localPosBaseSec, 0, dur);
 
                         _state = new MediaState
                         {
