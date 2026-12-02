@@ -556,21 +556,16 @@ public partial class MainWindow : Window
             var dur = TimeSpan.FromMilliseconds(1800);
             var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
 
-            var opacityAnim = new DoubleAnimation(0.22, 0.85, dur)
-            {
-                AutoReverse = true,
-                RepeatBehavior = RepeatBehavior.Forever,
-                EasingFunction = ease
-            };
-            var scaleAnim = new DoubleAnimation(0.84, 1.14, dur)
+            var opacityAnim = new DoubleAnimation(0.20, 0.88, dur)
             {
                 AutoReverse = true,
                 RepeatBehavior = RepeatBehavior.Forever,
                 EasingFunction = ease
             };
 
+            IdleBarScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            IdleBarScale.ScaleX = 1.0;
             IdleCenterBar.BeginAnimation(OpacityProperty, opacityAnim);
-            IdleBarScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
         }
         else
         {
