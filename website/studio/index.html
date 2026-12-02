@@ -294,11 +294,13 @@
     .hud-expanded {
       width: 100%;
       max-width: 660px;
+      min-height: var(--t-exp-h, 334px);
       border-radius: var(--t-radius);
       padding: 14px;
       display: flex;
       flex-direction: column;
       gap: 10px;
+      transition: min-height 0.15s ease, border-radius 0.15s ease;
     }
     .hud-header {
       display: flex; align-items: center; justify-content: space-between;
@@ -310,7 +312,7 @@
       color: #cbd5e1; display: inline-flex; align-items: center; justify-content: center;
     }
     .hud-bento {
-      display: grid; grid-template-columns: 56fr 44fr; gap: 8px;
+      display: grid; grid-template-columns: 56fr 44fr; gap: 8px; flex: 1;
     }
     @media (max-width: 640px) { .hud-bento { grid-template-columns: 1fr; } }
     .hud-card {
@@ -387,7 +389,7 @@
   <header class="topbar">
     <div class="brand">
       <div class="brand-icon" style="overflow:hidden;padding:0;">
-        <img src="../Assets/app_icon.jpg" alt="Dynamic Notch" style="width:100%;height:100%;object-fit:cover;border-radius:9px;" />
+        <img src="../app_icon.jpg" onerror="this.onerror=null;this.src='../Assets/app_icon.jpg';" alt="Dynamic Notch" style="width:100%;height:100%;object-fit:cover;border-radius:9px;" />
       </div>
       <div>
         <h1>Dynamic Notch — Theme Studio</h1>
@@ -943,6 +945,7 @@
       r.setProperty('--t-accent-text', accText);
       r.setProperty('--t-text', state.txt);
       r.setProperty('--t-radius', state.radius + 'px');
+      r.setProperty('--t-exp-h', state.expH + 'px');
       r.setProperty('--t-idle-h', state.idleH + 'px');
 
       document.getElementById('valOpacity').textContent = Math.round(state.opacity * 100) + '%';

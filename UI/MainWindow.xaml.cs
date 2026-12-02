@@ -548,11 +548,9 @@ public partial class MainWindow : Window
         MiniElapsedText.Text = formatted;
         DeckElapsedText.Text = formatted;
 
-        if (!_isSeekingMedia && !MediaSeekSlider.IsMouseCaptureWithin && DateTime.UtcNow >= _seekGuardUntil)
+        if (!_isSeekingMedia && DateTime.UtcNow >= _seekGuardUntil)
         {
-            _updatingSliders = true;
-            MediaSeekSlider.Value = Math.Clamp(pos, 0, MediaSeekSlider.Maximum);
-            _updatingSliders = false;
+            UpdateMediaSeekVisual(pos, _mediaDurationSec);
         }
     }
 
@@ -967,21 +965,12 @@ public partial class MainWindow : Window
         PlayPauseIconPath.Data = (Geometry)FindResource(media.IsPlaying ? "IconPause" : "IconPlay");
         MockMediaBtn.Content = _mediaService.IsMockMode ? "Real" : "Mock";
 
+        _mediaDurationSec = Math.Max(1, media.DurationSeconds);
         if (!_isSeekingMedia && DateTime.UtcNow >= _seekGuardUntil)
         {
-            _updatingSliders = true;
-            MediaSeekSlider.Maximum = Math.Max(1, media.DurationSeconds);
-            MediaSeekSlider.Value = Math.Clamp(media.PositionSeconds, 0, MediaSeekSlider.Maximum);
-            _updatingSliders = false;
-
             _basePosSeconds = media.PositionSeconds;
             _basePosTimestamp = DateTime.UtcNow;
-        }
-        else
-        {
-            _updatingSliders = true;
-            MediaSeekSlider.Maximum = Math.Max(1, media.DurationSeconds);
-            _updatingSliders = false;
+            UpdateMediaSeekVisual(media.PositionSeconds, _mediaDurationSec);
         }
         DeckTotalText.Text = FormatTrackTime(media.DurationSeconds);
         UpdateElapsedTimeLabels();
@@ -1732,23 +1721,38 @@ public partial class MainWindow : Window
         await _mediaService.PreviousAsync();
     }
     private bool _isSeekingMedia;
+    private double _mediaDurationSec = 180;
+    private double _seekDownTarget;
     private DateTime _seekGuardUntil = DateTime.MinValue;
+
+    private void UpdateMediaSeekVisual(double positionSec, double durationSec)
+    {
+        double dur = Math.Max(1, durationSec);
+        double ratio = Math.Clamp(positionSec / dur, 0.0, 1.0);
+        double trackW = MediaSeekTrack.ActualWidth > 0 ? MediaSeekTrack.ActualWidth : 240;
+        double fillW = trackW * ratio;
+        MediaSeekFill.Width = fillW;
+        MediaSeekThumbTranslate.X = Math.Clamp(fillW - 5.5, 0, Math.Max(0, trackW - 11));
+    }
+
+    private double ComputeSeekSecondsFromMouse(System.Windows.Input.MouseEventArgs e)
+    {
+        double trackW = MediaSeekTrack.ActualWidth;
+        if (trackW <= 0 || _mediaDurationSec <= 0) return _basePosSeconds;
+        double ratio = Math.Clamp(e.GetPosition(MediaSeekTrack).X / trackW, 0.0, 1.0);
+        return ratio * _mediaDurationSec;
+    }
 
     private async Task SeekToSecondsAsync(double targetSeconds)
     {
-        double clamped = MediaSeekSlider.Maximum > 0
-            ? Math.Clamp(targetSeconds, 0, MediaSeekSlider.Maximum)
-            : Math.Max(0, targetSeconds);
+        double clamped = Math.Clamp(targetSeconds, 0, Math.Max(1, _mediaDurationSec));
 
         _seekGuardUntil = DateTime.UtcNow.AddMilliseconds(900);
         _basePosSeconds = clamped;
         _basePosTimestamp = DateTime.UtcNow;
         _lastLyricLineIndex = -1;
 
-        _updatingSliders = true;
-        MediaSeekSlider.Value = clamped;
-        _updatingSliders = false;
-
+        UpdateMediaSeekVisual(clamped, _mediaDurationSec);
         string formatted = FormatTrackTime(clamped);
         MiniElapsedText.Text = formatted;
         DeckElapsedText.Text = formatted;
@@ -1757,20 +1761,10 @@ public partial class MainWindow : Window
         UpdateActiveLyricLine();
     }
 
-    private double ComputeSeekSecondsFromMouse(System.Windows.Input.MouseEventArgs e)
-    {
-        if (MediaSeekSlider.ActualWidth <= 0 || MediaSeekSlider.Maximum <= 0)
-            return MediaSeekSlider.Value;
-        double ratio = Math.Clamp(e.GetPosition(MediaSeekSlider).X / MediaSeekSlider.ActualWidth, 0.0, 1.0);
-        return ratio * MediaSeekSlider.Maximum;
-    }
-
-    private double _seekDownTarget;
-
-    private async void MediaSeekSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private async void MediaSeekTrack_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         _isSeekingMedia = true;
-        MediaSeekSlider.CaptureMouse();
+        MediaSeekTrack.CaptureMouse();
         e.Handled = true;
 
         double target = ComputeSeekSecondsFromMouse(e);
@@ -1778,23 +1772,21 @@ public partial class MainWindow : Window
         await SeekToSecondsAsync(target);
     }
 
-    private void MediaSeekSlider_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    private void MediaSeekTrack_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
         if (!_isSeekingMedia || e.LeftButton != MouseButtonState.Pressed) return;
         double target = ComputeSeekSecondsFromMouse(e);
-        _updatingSliders = true;
-        MediaSeekSlider.Value = target;
-        _updatingSliders = false;
+        UpdateMediaSeekVisual(target, _mediaDurationSec);
         string formatted = FormatTrackTime(target);
         MiniElapsedText.Text = formatted;
         DeckElapsedText.Text = formatted;
     }
 
-    private async void MediaSeekSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private async void MediaSeekTrack_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (!_isSeekingMedia) return;
         _isSeekingMedia = false;
-        MediaSeekSlider.ReleaseMouseCapture();
+        MediaSeekTrack.ReleaseMouseCapture();
         e.Handled = true;
 
         double target = ComputeSeekSecondsFromMouse(e);
@@ -1802,21 +1794,14 @@ public partial class MainWindow : Window
             await SeekToSecondsAsync(target);
     }
 
-    private async void MediaSeekSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private void MediaSeekTrack_LostMouseCapture(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        if (_updatingSliders) return;
-        if (_isSeekingMedia || MediaSeekSlider.IsMouseCaptureWithin)
-        {
-            string formatted = FormatTrackTime(e.NewValue);
-            MiniElapsedText.Text = formatted;
-            DeckElapsedText.Text = formatted;
-            _basePosSeconds = e.NewValue;
-            _basePosTimestamp = DateTime.UtcNow;
-            if (!MediaSeekSlider.IsMouseCaptureWithin)
-            {
-                await SeekToSecondsAsync(e.NewValue);
-            }
-        }
+        _isSeekingMedia = false;
+    }
+
+    private void MediaSeekTrack_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateMediaSeekVisual(_basePosSeconds, _mediaDurationSec);
     }
 
     private void SoundMuteBtn_Click(object sender, RoutedEventArgs e) => _audioService.ToggleMute();
