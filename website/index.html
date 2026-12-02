@@ -208,6 +208,29 @@
       display: inline-flex; align-items: center; justify-content: center; margin-top: 1px;
     }
 
+    /* Trust & Security Bar */
+    .trust-grid {
+      margin-top: 16px;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+    }
+    @media (max-width: 720px) { .trust-grid { grid-template-columns: 1fr; } }
+    .trust-item {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px 16px; display: flex; align-items: flex-start; gap: 10px;
+    }
+    .trust-item strong { display: block; font-size: 12.5px; color: #f1f5f9; margin-bottom: 2px; }
+    .trust-item span { font-size: 11.5px; color: var(--muted); }
+    .smartscreen-note {
+      margin-top: 14px; background: rgba(16, 185, 129, 0.06);
+      border: 1px solid rgba(16, 185, 129, 0.22); border-radius: 14px;
+      padding: 12px 16px; font-size: 12px; color: #cbd5e1;
+    }
+    .smartscreen-note summary {
+      cursor: pointer; font-weight: 600; color: #34d399; list-style: none;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .smartscreen-note p { margin-top: 8px; color: var(--muted); line-height: 1.55; }
+
     footer {
       max-width: 1080px; margin: 72px auto 0; padding: 24px;
       border-top: 1px solid var(--border);
@@ -423,6 +446,43 @@
         </ul>
       </div>
     </div>
+
+    <!-- Trust & Privacy Transparency -->
+    <div class="trust-grid">
+      <div class="trust-item">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+        <div>
+          <strong>No Admin Required</strong>
+          <span>Installs cleanly in your user folder without UAC elevation or system file changes.</span>
+        </div>
+      </div>
+      <div class="trust-item">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <div>
+          <strong>100% Local &amp; Private</strong>
+          <span>Zero analytics, zero background tracking, zero ads. Only checks GitHub for updates.</span>
+        </div>
+      </div>
+      <div class="trust-item">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+        <div>
+          <strong>1-Click Clean Uninstall</strong>
+          <span>Remove anytime from Windows Settings → Installed Apps with zero leftover files.</span>
+        </div>
+      </div>
+    </div>
+
+    <details class="smartscreen-note">
+      <summary>
+        <span>Seeing "Windows protected your PC" (SmartScreen)? Here's why it's safe</span>
+        <span style="font-size:11px;opacity:0.8;">Click to read ▾</span>
+      </summary>
+      <p>
+        Dynamic Notch is an independent Windows app that hasn't purchased a paid commercial EV code-signing certificate yet.
+        Because of this, Microsoft Defender SmartScreen shows a standard warning for new indie downloads.
+        To install, click <strong>More info</strong> → <strong>Run anyway</strong>. The installer never requests Administrator access.
+      </p>
+    </details>
   </section>
 
   <footer>
