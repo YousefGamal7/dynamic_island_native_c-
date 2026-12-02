@@ -787,7 +787,7 @@
                                             <DockPanel>
                                                 <StackPanel>
                                                     <TextBlock Text="Software Update" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="UpdateStatusText" Text="v2.0.2 · Up to date" Foreground="#94A3B8" FontSize="10.5" Margin="0,2,0,0"/>
+                                                    <TextBlock x:Name="UpdateStatusText" Text="v2.0.3 · Up to date" Foreground="#94A3B8" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <Button x:Name="UpdateActionBtn" Content="Check" Style="{StaticResource PillButton}" Height="28" Padding="14,0" HorizontalAlignment="Right" Click="UpdateActionBtn_Click"/>
                                             </DockPanel>
