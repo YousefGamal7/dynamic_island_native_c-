@@ -2,7 +2,7 @@
 ; Compile with Inno Setup (ISCC.exe) or run scripts\build_installer.ps1
 
 #define MyAppName "Dynamic Notch"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.1"
 #define MyAppPublisher "Yousef Gamal"
 #define MyAppURL "https://github.com/YousefGamal7/dynamic_island_native_c-"
 #define MyAppExeName "DynamicIsland.exe"

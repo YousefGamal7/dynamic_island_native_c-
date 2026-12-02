@@ -97,6 +97,35 @@ public sealed class CoreAudioInterop : IDisposable
         return false;
     }
 
+    public static bool IsDefaultMicAvailableAndUnmuted()
+    {
+        try
+        {
+            const int eCommunications = 2;
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            int hr = enumerator.GetDefaultAudioEndpoint(eCapture, eCommunications, out var mic);
+            if (hr != 0 || mic == null)
+                hr = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole, out mic);
+            if (hr != 0 || mic == null) return false;
+
+            try
+            {
+                var iid = typeof(IAudioEndpointVolume).GUID;
+                if (mic.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var volObj) == 0 && volObj is IAudioEndpointVolume vol)
+                {
+                    try
+                    {
+                        if (vol.GetMute(out bool muted) == 0 && muted) return false;
+                    }
+                    finally { Marshal.ReleaseComObject(vol); }
+                }
+                return true;
+            }
+            finally { Marshal.ReleaseComObject(mic); }
+        }
+        catch { return false; }
+    }
+
     public bool SetMuted(bool muted)
     {
         try

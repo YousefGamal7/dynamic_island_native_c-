@@ -170,9 +170,13 @@ public static class Win32Interop
         if (_mouseHookId != IntPtr.Zero) return;
 
         _mouseProc = MouseHookCallback;
-        using var curProcess = Process.GetCurrentProcess();
-        using var curModule = curProcess.MainModule;
-        _mouseHookId = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, GetModuleHandle(curModule?.ModuleName), 0);
+        // Use GetModuleHandle(null) so WH_MOUSE_LL works reliably in .NET 8 PublishSingleFile builds
+        IntPtr hMod = GetModuleHandle(null);
+        _mouseHookId = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, hMod, 0);
+        if (_mouseHookId == IntPtr.Zero)
+        {
+            _mouseHookId = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, IntPtr.Zero, 0);
+        }
     }
 
     private static IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)

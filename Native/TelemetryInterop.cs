@@ -79,25 +79,78 @@ public sealed class TelemetryInterop
         try
         {
             string basePath = $@"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{capability}";
+
+            // Check system-wide master toggle in HKLM ("Microphone access: Off" sets Value = "Deny" here!)
+            using (var lmRoot = Registry.LocalMachine.OpenSubKey(basePath))
+            {
+                if (lmRoot?.GetValue("Value") is string lmVal &&
+                    lmVal.Equals("Deny", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
             using var root = Registry.CurrentUser.OpenSubKey(basePath);
             if (root == null) return false;
 
-            if (HasActiveSubkey(root)) return true;
+            // Check per-user "Let apps access your microphone" toggle in HKCU
+            if (root.GetValue("Value") is string globalVal &&
+                !globalVal.Equals("Allow", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            // For microphone, also verify there is an active, unmuted default capture endpoint
+            if (capability.Equals("microphone", StringComparison.OrdinalIgnoreCase) && !CoreAudioInterop.IsDefaultMicAvailableAndUnmuted())
+            {
+                return false;
+            }
+
+            if (HasActiveSubkey(root, isNonPackaged: false)) return true;
             using var nonPackaged = root.OpenSubKey("NonPackaged");
-            return nonPackaged != null && HasActiveSubkey(nonPackaged);
+            if (nonPackaged != null)
+            {
+                if (nonPackaged.GetValue("Value") is string npVal &&
+                    npVal.Equals("Deny", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+                return HasActiveSubkey(nonPackaged, isNonPackaged: true);
+            }
+            return false;
         }
         catch { return false; }
     }
 
-    private static bool HasActiveSubkey(RegistryKey parent)
+    private static bool HasActiveSubkey(RegistryKey parent, bool isNonPackaged)
     {
         foreach (var name in parent.GetSubKeyNames())
         {
+            if (name.Equals("NonPackaged", StringComparison.OrdinalIgnoreCase)) continue;
             try
             {
                 using var sub = parent.OpenSubKey(name);
-                if (sub?.GetValue("LastUsedTimeStop") is long stopTime && stopTime == 0)
+                if (sub?.GetValue("LastUsedTimeStop") is long stopTime && stopTime == 0 &&
+                    sub.GetValue("LastUsedTimeStart") is long startTime && startTime > 0)
+                {
+                    if (isNonPackaged)
+                    {
+                        // Extract exe name from '#' path (e.g. C:#Program Files#...#Discord.exe)
+                        var parts = name.Split('#');
+                        var exeFile = parts.Length > 0 ? parts[^1] : name;
+                        var procName = System.IO.Path.GetFileNameWithoutExtension(exeFile);
+                        if (string.IsNullOrWhiteSpace(procName) ||
+                            procName.Equals("DynamicIsland", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        // Ignore stale registry entries from processes that are no longer running
+                        var running = Process.GetProcessesByName(procName);
+                        bool isRunning = running.Length > 0;
+                        foreach (var p in running) p.Dispose();
+                        if (!isRunning) continue;
+                    }
                     return true;
+                }
             }
             catch { }
         }

@@ -143,6 +143,22 @@ public sealed class SmtcMediaService : IDisposable
         if (!_mockMode) _ = RefreshFromSessionAsync();
     }
 
+    private static double GetLivePositionSeconds(
+        GlobalSystemMediaTransportControlsSessionTimelineProperties? tl, bool isPlaying)
+    {
+        if (tl == null) return 0;
+        double pos = tl.Position.TotalSeconds;
+        if (isPlaying && tl.LastUpdatedTime > DateTimeOffset.MinValue)
+        {
+            double elapsed = (DateTimeOffset.UtcNow - tl.LastUpdatedTime).TotalSeconds;
+            if (elapsed > 0 && elapsed < 36000)
+                pos += elapsed;
+        }
+        double dur = tl.EndTime.TotalSeconds;
+        if (dur > 0) pos = Math.Clamp(pos, 0, dur);
+        return Math.Max(0, pos);
+    }
+
     private void OnTimelineChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args)
     {
         if (_mockMode || _currentSession == null) return;
@@ -151,9 +167,11 @@ public sealed class SmtcMediaService : IDisposable
             var tl = _currentSession.GetTimelineProperties();
             if (tl != null)
             {
-                var pos = tl.Position.TotalSeconds;
+                var pb = _currentSession.GetPlaybackInfo();
+                bool isPlaying = pb?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                var pos = GetLivePositionSeconds(tl, isPlaying);
                 var dur = tl.EndTime.TotalSeconds > 0 ? tl.EndTime.TotalSeconds : _state.DurationSeconds;
-                if (Math.Abs(_state.PositionSeconds - pos) >= 1.0)
+                if (Math.Abs(_state.PositionSeconds - pos) >= 0.8)
                 {
                     _state = _state with { PositionSeconds = pos, DurationSeconds = dur };
                     StateChanged?.Invoke(_state);
@@ -220,7 +238,7 @@ public sealed class SmtcMediaService : IDisposable
             }
 
             var tl = _currentSession.GetTimelineProperties();
-            double pos = tl?.Position.TotalSeconds ?? 0;
+            double pos = GetLivePositionSeconds(tl, isPlaying);
             double dur = tl?.EndTime.TotalSeconds > 0 ? tl.EndTime.TotalSeconds : 180.0;
 
             string trackKey = $"{title}|{artist}|{album}";

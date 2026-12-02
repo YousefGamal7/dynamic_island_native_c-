@@ -15,6 +15,7 @@ Get-Process -Name "DynamicIsland" -ErrorAction SilentlyContinue | Stop-Process -
 Write-Host "3/4 Publishing Release win-x64 build..." -ForegroundColor Cyan
 $scFlag = if ($SelfContained) { "true" } else { "false" }
 dotnet publish -c Release -r win-x64 --self-contained $scFlag
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
 Write-Host "4/4 Compiling Windows Setup installer with Inno Setup..." -ForegroundColor Cyan
 $isccPaths = @(

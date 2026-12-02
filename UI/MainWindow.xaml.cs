@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     private bool _updatingSliders;
     private bool _isDraggingMasterVol;
     private double _wavePhase;
+    private double _uiScale = 1.0;
 
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _waveTimer;
@@ -86,6 +87,7 @@ public partial class MainWindow : Window
 
         Loaded += OnLoaded;
         Closing += OnClosing;
+        Deactivated += OnWindowDeactivated;
 
         // Wire event-driven services (use BeginInvoke so COM/WinRT threads never deadlock the UI thread)
         _mediaService.StateChanged += m => Dispatcher.BeginInvoke(() => OnMediaChanged(m));
@@ -106,8 +108,8 @@ public partial class MainWindow : Window
         _lyricsSyncTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _lyricsSyncTimer.Tick += (_, _) => UpdateActiveLyricLine();
 
-        // 1-second clock & media elapsed timestamp updater
-        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        // 500ms clock & real-time media elapsed timestamp updater
+        _clockTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _clockTimer.Tick += (_, _) =>
         {
             UpdateCompactPillText();
@@ -137,7 +139,10 @@ public partial class MainWindow : Window
     {
         _hwnd = new WindowInteropHelper(this).Handle;
         Win32Interop.ConfigureOverlayWindow(_hwnd);
+        ApplyResponsiveScale();
         ResetToTopCenter();
+
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
         Win32Interop.RegisterHotKey(_hwnd, HOTKEY_EXIT_ID, Win32Interop.MOD_CONTROL | Win32Interop.MOD_SHIFT, Win32Interop.VK_Q);
         HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
@@ -167,8 +172,19 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        if (_currentState == IslandState.Expanded && !_isMoveMode && !_isDialogOpen)
+        {
+            CollapseDeck();
+        }
+    }
+
+    private bool _isDialogOpen;
+
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _clockTimer.Stop();
         _waveTimer.Stop();
         _hitTestTimer.Stop();
@@ -178,11 +194,49 @@ public partial class MainWindow : Window
         if (_hwnd != IntPtr.Zero) Win32Interop.UnregisterHotKey(_hwnd, HOTKEY_EXIT_ID);
     }
 
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            ApplyResponsiveScale();
+            ResetToTopCenter();
+        });
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        ApplyResponsiveScale();
+        ResetToTopCenter();
+    }
+
+    private void ApplyResponsiveScale()
+    {
+        double workW = SystemParameters.WorkArea.Width;
+        double workH = SystemParameters.WorkArea.Height;
+
+        // Keep native 1:1 pixel rendering (no fractional ScaleTransform blur!)
+        // and adapt Expanded dimensions cleanly to fit 1080p, laptops, and 1440p/4K.
+        _uiScale = 1.0;
+
+        double targetExpW = workW <= 1366 ? 580 : (workW <= 1920 ? 616 : IslandConstants.ExpandedSize.Width);
+        double targetExpH = workH <= 768 ? 296 : (workH <= 1080 ? 312 : IslandConstants.ExpandedSize.Height);
+
+        _responsiveExpandedWidth = Math.Min(targetExpW, workW * 0.90);
+        _responsiveExpandedHeight = Math.Min(targetExpH, workH * 0.72);
+
+        Width = Math.Ceiling(_responsiveExpandedWidth + 60);
+        Height = Math.Ceiling(_responsiveExpandedHeight + 56);
+    }
+
+    private double _responsiveExpandedWidth = IslandConstants.ExpandedSize.Width;
+    private double _responsiveExpandedHeight = IslandConstants.ExpandedSize.Height;
+
     public void ResetToTopCenter()
     {
-        double screenW = SystemParameters.PrimaryScreenWidth;
-        Left = (screenW - Width) / 2.0;
-        Top = 0;
+        var work = SystemParameters.WorkArea;
+        Left = work.Left + (work.Width - Width) / 2.0;
+        Top = work.Top;
         _isMoveMode = false;
         MoveModeBtn.BorderBrush = new SolidColorBrush(Color.FromRgb(0x26, 0x2B, 0x33));
         Win32Interop.BringToTop(_hwnd);
@@ -244,7 +298,7 @@ public partial class MainWindow : Window
                     : new Size(IslandConstants.CompactSize.Width, Math.Min(36, theme.IdleHeight)),
                 IslandState.MediaCompact => new Size(IslandConstants.MediaCompactSize.Width, Math.Max(46, theme.IdleHeight)),
                 IslandState.Alert => IslandConstants.AlertSize,
-                IslandState.Expanded => new Size(IslandConstants.ExpandedSize.Width, theme.ExpandedHeight),
+                IslandState.Expanded => new Size(_responsiveExpandedWidth, Math.Min(theme.ExpandedHeight, _responsiveExpandedHeight)),
                 _ => IslandConstants.CompactSize
             };
 
@@ -310,8 +364,8 @@ public partial class MainWindow : Window
         double scaleX = dpi.DpiScaleX;
         double scaleY = dpi.DpiScaleY;
 
-        double capsuleW = IslandCapsule.ActualWidth > 0 ? IslandCapsule.ActualWidth : IslandCapsule.Width;
-        double capsuleH = IslandCapsule.ActualHeight > 0 ? IslandCapsule.ActualHeight : IslandCapsule.Height;
+        double capsuleW = (IslandCapsule.ActualWidth > 0 ? IslandCapsule.ActualWidth : IslandCapsule.Width) * _uiScale;
+        double capsuleH = (IslandCapsule.ActualHeight > 0 ? IslandCapsule.ActualHeight : IslandCapsule.Height) * _uiScale;
         double leftLogical = (Width - capsuleW) / 2.0;
         double topLogical = IslandConstants.TopOffset;
 
@@ -416,6 +470,13 @@ public partial class MainWindow : Window
         string formatted = FormatTrackTime(pos);
         MiniElapsedText.Text = formatted;
         DeckElapsedText.Text = formatted;
+
+        if (!MediaSeekSlider.IsMouseCaptureWithin)
+        {
+            _updatingSliders = true;
+            MediaSeekSlider.Value = Math.Clamp(pos, 0, MediaSeekSlider.Maximum);
+            _updatingSliders = false;
+        }
     }
 
     // --- UI Refresh Handlers ---
@@ -1454,7 +1515,12 @@ public partial class MainWindow : Window
         ThemePackageService.Instance.SetActiveTheme(themes[(idx + 1) % themes.Count]);
     }
 
-    private void ImportThemeBtn_Click(object sender, RoutedEventArgs e) => ThemePackageService.Instance.PickAndImportTheme();
+    private void ImportThemeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _isDialogOpen = true;
+        try { ThemePackageService.Instance.PickAndImportTheme(); }
+        finally { _isDialogOpen = false; }
+    }
     private void ArtStyleVinylBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.SetPosterOnlyArt(false);
     private void ArtStylePosterBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.SetPosterOnlyArt(true);
     private void PerfModeBtn_Click(object sender, RoutedEventArgs e)
