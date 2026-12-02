@@ -3,6 +3,7 @@ namespace DynamicIslandNative.Models;
 public sealed record SystemTelemetry
 {
     public int Fps { get; init; } = 144;
+    public bool HasRealFps { get; init; }
     public int CpuUsage { get; init; }
     public int CpuTemp { get; init; } = 54;
     public int GpuTemp { get; init; } = 58;

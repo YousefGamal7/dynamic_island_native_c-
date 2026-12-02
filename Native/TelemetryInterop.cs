@@ -56,6 +56,7 @@ public sealed class TelemetryInterop : IDisposable
         return current with
         {
             Fps = fps,
+            HasRealFps = etwFps > 0,
             CpuUsage = cpuUsage,
             CpuTemp = cpuTemp,
             GpuUtil = gpuUtil,

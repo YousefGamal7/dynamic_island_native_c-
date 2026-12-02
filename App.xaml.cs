@@ -86,11 +86,15 @@ public partial class App : Application
             await _mediaService.StartAsync();
             await _whatsAppService.StartAsync();
 
-            // Silent background update check 5 seconds after startup
+            // Silent background update check 5s after startup, then every 3 hours
             _ = Task.Run(async () =>
             {
                 await Task.Delay(5000);
-                await _updateService.CheckForUpdatesAsync(notifyIfAvailable: true);
+                while (true)
+                {
+                    await _updateService.CheckForUpdatesAsync(notifyIfAvailable: true);
+                    await Task.Delay(TimeSpan.FromHours(3));
+                }
             });
         }
         catch (Exception ex)

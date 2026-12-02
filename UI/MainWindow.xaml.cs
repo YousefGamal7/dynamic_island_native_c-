@@ -548,7 +548,16 @@ public partial class MainWindow : Window
             CompactGameStrip.Visibility = Visibility.Visible;
             CompactGameNameText.Visibility = _showingGameNameBanner ? Visibility.Visible : Visibility.Collapsed;
             CompactGameStatsPanel.Visibility = _showingGameNameBanner ? Visibility.Collapsed : Visibility.Visible;
-            CompactGameFps.Text = t.Fps.ToString();
+            if (t.HasRealFps)
+            {
+                CompactGameFps.Text = t.Fps.ToString();
+                CompactGameUnit.Text = " FPS";
+            }
+            else
+            {
+                CompactGameFps.Text = $"{t.GpuTemp}°C";
+                CompactGameUnit.Text = "";
+            }
             CompactGameDetail.Text = $"GPU {t.GpuUtil}% · CPU {t.CpuUsage}%";
         }
         else if (_timerService.IsTimerRunning || _timerService.IsStopwatchRunning)
@@ -1143,7 +1152,16 @@ public partial class MainWindow : Window
         PerfHeaderText.Text = LocalizationService.Get("performance", ar);
         LanguageToggleBtn.Content = $"{LocalizationService.Get("interfaceLang", ar)}: {LocalizationService.Get("langCode", ar)}";
 
-        TelemetryFpsText.Text = t.Fps.ToString();
+        if (t.HasRealFps)
+        {
+            TelemetryFpsText.Text = t.Fps.ToString();
+            TelemetryRingUnit.Text = "FPS";
+        }
+        else
+        {
+            TelemetryFpsText.Text = $"{t.GpuTemp}°";
+            TelemetryRingUnit.Text = "GPU";
+        }
         TelemetryDetailText.Text = $"GPU {t.GpuUtil}% ({t.GpuTemp}°C) · CPU {t.CpuUsage}% ({t.CpuTemp}°C)";
 
         // Sync Minimized Pill Lyrics toggle switches
@@ -1626,6 +1644,7 @@ public partial class MainWindow : Window
     {
         UpdateStatusText.Text = _updateService.StatusMessage;
         bool hasUpdate = _updateService.LatestResult?.UpdateAvailable == true;
+        SettingsUpdateDot.Visibility = hasUpdate ? Visibility.Visible : Visibility.Collapsed;
         UpdateActionBtn.IsEnabled = !_updateService.IsBusy;
         UpdateActionBtn.Content = _updateService.IsBusy
             ? "Working…"
@@ -1636,15 +1655,33 @@ public partial class MainWindow : Window
             : Color.FromRgb(0x94, 0xA3, 0xB8));
     }
 
+    private string _lastNotifiedUpdateVersion = string.Empty;
+
     private void OnUpdateAvailable(UpdateCheckResult info)
     {
         RefreshUpdateUi();
+        if (string.Equals(info.LatestVersion, _lastNotifiedUpdateVersion, StringComparison.OrdinalIgnoreCase))
+            return;
+        _lastNotifiedUpdateVersion = info.LatestVersion;
+
+        string summary = "Click Accept to download & install automatically.";
+        if (!string.IsNullOrWhiteSpace(info.ReleaseNotes))
+        {
+            var firstLine = info.ReleaseNotes
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault()?.Trim().TrimStart('#', '-', '*', ' ');
+            if (!string.IsNullOrWhiteSpace(firstLine))
+            {
+                summary = firstLine.Length > 74 ? firstLine[..73].TrimEnd() + "…" : firstLine;
+            }
+        }
+
         OnNotificationReceived(new IslandNotificationEvent
         {
             Id = $"update_{info.LatestVersion}",
             Source = "UPDATE",
-            Title = $"Dynamic Notch v{info.LatestVersion} Ready",
-            Message = "Click Accept to download and install automatically.",
+            Title = $"Dynamic Notch v{info.LatestVersion} Available",
+            Message = summary,
             Type = IslandEventType.AgentApproval,
             IsApprovalRequired = true,
             OnApprove = () => _ = StartUpdateInstallAsync(),
