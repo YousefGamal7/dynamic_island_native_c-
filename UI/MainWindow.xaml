@@ -11,8 +11,9 @@
         ResizeMode="NoResize"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
-        TextOptions.TextFormattingMode="Ideal"
-        TextOptions.TextRenderingMode="Grayscale"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.ClearTypeHint="Enabled"
         RenderOptions.BitmapScalingMode="HighQuality"
         FontFamily="pack://application:,,,/Assets/Fonts/#Cairo, Cairo, Segoe UI">
 
@@ -54,7 +55,7 @@
                             IsHitTestVisible="False"/>
                 </Border>
 
-                <Grid x:Name="RootContent">
+                <Grid x:Name="RootContent" RenderOptions.ClearTypeHint="Enabled" TextOptions.TextRenderingMode="ClearType" TextOptions.TextFormattingMode="Display">
                 <!-- 1. COMPACT PILL: IDLE MODE, TIMER/PRIVACY, & GAME MODE -->
                 <Grid x:Name="CompactView" Visibility="Visible">
                     <!-- Substate 0: Pure Idle Mode (Centered Breathing Minimal Bar) -->
@@ -787,7 +788,7 @@
                                             <DockPanel>
                                                 <StackPanel>
                                                     <TextBlock Text="Software Update" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="UpdateStatusText" Text="v2.1.1 · Up to date" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
+                                                    <TextBlock x:Name="UpdateStatusText" Text="v2.2.0 · Up to date" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <Button x:Name="UpdateActionBtn" Content="Check" Style="{StaticResource PillButton}" Height="28" Padding="14,0" HorizontalAlignment="Right" Click="UpdateActionBtn_Click"/>
                                             </DockPanel>

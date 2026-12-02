@@ -34,7 +34,7 @@ public sealed class AutoUpdateService
     public AutoUpdateService()
     {
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        CurrentVersion = ver != null ? $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}" : "2.1.1";
+        CurrentVersion = ver != null ? $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}" : "2.2.0";
         StatusMessage = $"v{CurrentVersion} · Up to date";
     }
 
