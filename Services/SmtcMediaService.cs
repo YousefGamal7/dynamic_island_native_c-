@@ -227,6 +227,15 @@ public sealed class SmtcMediaService : IDisposable
             var album = props?.AlbumTitle?.Trim() ?? string.Empty;
             var source = _currentSession.SourceAppUserModelId ?? string.Empty;
 
+            // Apple Music on Windows 11 formats Artist as "Artist — Album" (em-dash / en-dash)
+            if (artist.Contains('—') || artist.Contains('–'))
+            {
+                var parts = artist.Split(['—', '–'], 2, StringSplitOptions.TrimEntries);
+                artist = parts[0];
+                if (string.IsNullOrEmpty(album) && parts.Length > 1)
+                    album = parts[1];
+            }
+
             if (string.IsNullOrEmpty(title))
             {
                 if (_state.HasActiveSession)
@@ -237,13 +246,46 @@ public sealed class SmtcMediaService : IDisposable
                 return;
             }
 
-            var tl = _currentSession.GetTimelineProperties();
-            double pos = GetLivePositionSeconds(tl, isPlaying);
-            double dur = tl?.EndTime.TotalSeconds > 0 ? tl.EndTime.TotalSeconds : 180.0;
-
             string trackKey = $"{title}|{artist}|{album}";
             bool trackChanged = trackKey != _lastTrackKey;
-            if (trackChanged) _lastTrackChangeUtc = DateTime.UtcNow;
+            if (trackChanged)
+            {
+                _lastTrackChangeUtc = DateTime.UtcNow;
+                _localPosBaseSec = 0;
+                _localPosTimestampUtc = DateTime.UtcNow;
+                _localKnownDurationSec = 0;
+            }
+
+            var tl = _currentSession.GetTimelineProperties();
+            bool hasSmtcTimeline = tl != null && tl.EndTime.TotalSeconds > 1.0;
+            double dur = hasSmtcTimeline
+                ? tl!.EndTime.TotalSeconds
+                : (_localKnownDurationSec > 1.0 ? _localKnownDurationSec : 180.0);
+
+            double pos;
+            if (hasSmtcTimeline)
+            {
+                pos = GetLivePositionSeconds(tl, isPlaying);
+                _localPosBaseSec = pos;
+                _localPosTimestampUtc = DateTime.UtcNow;
+            }
+            else
+            {
+                // Apple Music often reports EndTime=0 & Position=0; maintain smooth local playback clock!
+                if (_wasPlayingLocal && !isPlaying)
+                {
+                    _localPosBaseSec = Math.Min(dur, _localPosBaseSec + Math.Max(0, (DateTime.UtcNow - _localPosTimestampUtc).TotalSeconds));
+                    _localPosTimestampUtc = DateTime.UtcNow;
+                }
+                else if (!_wasPlayingLocal && isPlaying)
+                {
+                    _localPosTimestampUtc = DateTime.UtcNow;
+                }
+                pos = isPlaying
+                    ? Math.Min(dur, _localPosBaseSec + Math.Max(0, (DateTime.UtcNow - _localPosTimestampUtc).TotalSeconds))
+                    : _localPosBaseSec;
+            }
+            _wasPlayingLocal = isPlaying;
 
             byte[]? thumbBytes = trackChanged ? null : _state.ThumbnailBytes;
             BitmapImage? thumbImg = trackChanged ? null : _state.ThumbnailImage;
@@ -288,7 +330,7 @@ public sealed class SmtcMediaService : IDisposable
 
             StateChanged?.Invoke(_state);
 
-            if (trackChanged && thumbImg == null)
+            if (trackChanged && (thumbImg == null || !hasSmtcTimeline))
             {
                 _ = FetchOnlineArtworkFallbackAsync(title, artist);
             }
@@ -297,6 +339,10 @@ public sealed class SmtcMediaService : IDisposable
     }
 
     private DateTime _lastTrackChangeUtc = DateTime.MinValue;
+    private double _localPosBaseSec;
+    private DateTime _localPosTimestampUtc = DateTime.UtcNow;
+    private double _localKnownDurationSec;
+    private bool _wasPlayingLocal;
 
     private static bool AreThumbnailBytesSame(byte[] a, byte[]? b)
     {
@@ -342,7 +388,17 @@ public sealed class SmtcMediaService : IDisposable
                 using var idoc = JsonDocument.Parse(itunesJson);
                 if (idoc.RootElement.TryGetProperty("results", out var results) && results.GetArrayLength() > 0)
                 {
-                    var art = results[0].TryGetProperty("artworkUrl100", out var a100) ? a100.GetString() : null;
+                    var r0 = results[0];
+                    if (r0.TryGetProperty("trackTimeMillis", out var tm) && tm.TryGetDouble(out double ms) && ms > 10000)
+                    {
+                        _localKnownDurationSec = ms / 1000.0;
+                        if (_state.Title == title && (Math.Abs(_state.DurationSeconds - 180.0) < 0.5 || Math.Abs(_state.DurationSeconds - 200.0) < 0.5))
+                        {
+                            _state = _state with { DurationSeconds = _localKnownDurationSec };
+                            StateChanged?.Invoke(_state);
+                        }
+                    }
+                    var art = r0.TryGetProperty("artworkUrl100", out var a100) ? a100.GetString() : null;
                     if (!string.IsNullOrEmpty(art))
                         coverUrl = art.Replace("100x100bb", "300x300bb");
                 }
@@ -481,7 +537,30 @@ public sealed class SmtcMediaService : IDisposable
 
                     if (trackChanged || statusChanged)
                     {
-                        if (trackChanged) _lastTrackKey = trackKey;
+                        if (trackChanged)
+                        {
+                            _lastTrackKey = trackKey;
+                            _localPosBaseSec = 0;
+                            _localPosTimestampUtc = DateTime.UtcNow;
+                            _localKnownDurationSec = 0;
+                        }
+                        else
+                        {
+                            if (_wasPlayingLocal && !isPlaying)
+                            {
+                                _localPosBaseSec += Math.Max(0, (DateTime.UtcNow - _localPosTimestampUtc).TotalSeconds);
+                                _localPosTimestampUtc = DateTime.UtcNow;
+                            }
+                            else if (!_wasPlayingLocal && isPlaying)
+                            {
+                                _localPosTimestampUtc = DateTime.UtcNow;
+                            }
+                        }
+                        _wasPlayingLocal = isPlaying;
+
+                        double dur = _localKnownDurationSec > 1.0 ? _localKnownDurationSec : 200.0;
+                        double pos = Math.Clamp(_localPosBaseSec, 0, dur);
+
                         _state = new MediaState
                         {
                             Title = title,
@@ -493,8 +572,8 @@ public sealed class SmtcMediaService : IDisposable
                             ThumbnailImage = trackChanged ? null : _state.ThumbnailImage,
                             PosterColor = trackChanged ? Color.FromRgb(0xA8, 0x55, 0xF7) : _state.PosterColor,
                             SecondaryPosterColor = trackChanged ? Color.FromRgb(0x3B, 0x07, 0x64) : _state.SecondaryPosterColor,
-                            PositionSeconds = trackChanged ? 0 : _state.PositionSeconds,
-                            DurationSeconds = 200,
+                            PositionSeconds = pos,
+                            DurationSeconds = dur,
                             SourceApp = "Anghami"
                         };
                         StateChanged?.Invoke(_state);
@@ -588,9 +667,12 @@ public sealed class SmtcMediaService : IDisposable
             StateChanged?.Invoke(_state);
             return;
         }
-        if (_currentSession != null)
+        _localPosBaseSec = clamped;
+        _localPosTimestampUtc = DateTime.UtcNow;
+        _state = _state with { PositionSeconds = clamped };
+
+        if (_currentSession != null && !_isWindowTitleFallback)
         {
-            _state = _state with { PositionSeconds = clamped };
             try
             {
                 long startTicks = 0;

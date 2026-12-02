@@ -61,6 +61,8 @@ public sealed partial class LyricsService
         {
             TrackLyrics? result = await TryGetExactAsync(key, cleanTitle, cleanArtist, album);
             result ??= await TrySearchAsync(key, cleanTitle, cleanArtist);
+            if (result == null && !string.IsNullOrWhiteSpace(cleanArtist))
+                result = await TrySearchAsync(key, cleanTitle, string.Empty);
 
             if (result != null)
             {
@@ -206,9 +208,12 @@ public sealed partial class LyricsService
     {
         if (string.IsNullOrWhiteSpace(raw) || raw.Equals("Unknown Artist", StringComparison.OrdinalIgnoreCase))
             return string.Empty;
-        var s = raw.Split('·')[0].Split(',')[0];
+        // Handle Apple Music's "Artist — Album", en-dash, middot, comma, and ampersand
+        var s = raw.Split('—')[0].Split('–')[0].Split('·')[0].Split(',')[0].Split('&')[0];
         int featIdx = s.IndexOf("feat.", StringComparison.OrdinalIgnoreCase);
         if (featIdx >= 0) s = s[..featIdx];
+        int ftIdx = s.IndexOf("ft.", StringComparison.OrdinalIgnoreCase);
+        if (ftIdx >= 0) s = s[..ftIdx];
         return s.Trim();
     }
 

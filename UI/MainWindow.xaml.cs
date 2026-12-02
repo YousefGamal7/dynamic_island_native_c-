@@ -179,6 +179,15 @@ public partial class MainWindow : Window
         TransitionToState(DetermineCollapsedState(), animate: false);
         _hitTestTimer.Start();
         Win32Interop.TrimWorkingSet();
+        // Trigger fast startup update check (2s after opening app) so active users see Update Available immediately
+        var startupUpdateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        startupUpdateTimer.Tick += (_, _) =>
+        {
+            startupUpdateTimer.Stop();
+            _ = _updateService.CheckForUpdatesAsync(notifyIfAvailable: true);
+        };
+        startupUpdateTimer.Start();
+
         // Trim once more after initial WPF JIT + startup services settle (~4s)
         var initTrim = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         initTrim.Tick += (_, _) => { initTrim.Stop(); Win32Interop.TrimWorkingSet(); };
@@ -1269,6 +1278,12 @@ public partial class MainWindow : Window
             _lastDetectedGameName = string.Empty;
             _showingGameNameBanner = false;
             _gameBannerTimer?.Stop();
+            if (_deferredUpdateNotice != null)
+            {
+                var pending = _deferredUpdateNotice;
+                _deferredUpdateNotice = null;
+                OnUpdateAvailable(pending);
+            }
         }
         NowPlayingHeader.Text = LocalizationService.Get("nowPlaying", ar);
         PerfHeaderText.Text = LocalizationService.Get("performance", ar);
@@ -2067,12 +2082,22 @@ public partial class MainWindow : Window
     }
 
     private string _lastNotifiedUpdateVersion = string.Empty;
+    private UpdateCheckResult? _deferredUpdateNotice;
 
     private void OnUpdateAvailable(UpdateCheckResult info)
     {
         RefreshUpdateUi();
         if (string.Equals(info.LatestVersion, _lastNotifiedUpdateVersion, StringComparison.OrdinalIgnoreCase))
             return;
+
+        // If user is currently in Game Mode, defer the update popup until they exit Game Mode or open the notch
+        if (_telemetryService.IsGameModeActive)
+        {
+            _deferredUpdateNotice = info;
+            return;
+        }
+
+        _deferredUpdateNotice = null;
         _lastNotifiedUpdateVersion = info.LatestVersion;
 
         string summary = "Click Accept to download & install automatically.";
