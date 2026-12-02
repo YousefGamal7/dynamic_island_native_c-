@@ -10,6 +10,8 @@ public sealed record SystemTelemetry
     public double VramUsedGb { get; init; } = 2.4;
     public double VramTotalGb { get; init; } = 8.0;
     public bool IsFullscreenGame { get; init; }
+    public string ActiveGameName { get; init; } = string.Empty;
+    public bool AutoGameOverlay { get; init; } = true;
     public bool MicActive { get; init; }
     public bool CamActive { get; init; }
     public bool IsRecording { get; init; }

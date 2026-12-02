@@ -95,3 +95,22 @@ public static class IconBuilder
 
 $sizeBytes = [IconBuilder]::Build($DestJpg, $DestIco)
 Write-Host "Generated valid multi-size Windows icon: $DestIco ($sizeBytes bytes)" -ForegroundColor Green
+
+# Also generate crisp 55x55 BMP for Inno Setup header (replaces default blue CD-box icon)
+$DestBmp = Join-Path $AssetsDir "installer_logo.bmp"
+$srcBytes = [System.IO.File]::ReadAllBytes($DestJpg)
+$ms = New-Object System.IO.MemoryStream(,$srcBytes)
+$img = [System.Drawing.Image]::FromStream($ms)
+try {
+    $bmp = New-Object System.Drawing.Bitmap(55, 55, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+    $g.DrawImage($img, 0, 0, 55, 55)
+    $g.Dispose()
+    $bmp.Save($DestBmp, [System.Drawing.Imaging.ImageFormat]::Bmp)
+    $bmp.Dispose()
+} finally {
+    $img.Dispose()
+    $ms.Dispose()
+}

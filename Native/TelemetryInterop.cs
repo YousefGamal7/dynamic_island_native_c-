@@ -5,27 +5,51 @@ using DynamicIslandNative.Models;
 
 namespace DynamicIslandNative.Native;
 
-public sealed class TelemetryInterop
+public sealed class TelemetryInterop : IDisposable
 {
     private ulong _lastIdle;
     private ulong _lastKernel;
     private ulong _lastUser;
     private int _displayHz = 60;
 
+    // Real-time DXGI Present FPS (PresentMon-style ETW) + direct NVML NVIDIA GPU telemetry
+    private readonly DxgiFpsTracker _dxgiFps = new();
+    private readonly NvmlInterop _nvml = new();
+
+    // Real-time GPU 3D Utilization via Windows PDH (fallback for AMD/Intel GPUs)
+    private IntPtr _pdhQuery = IntPtr.Zero;
+    private IntPtr _pdhGpuCounter = IntPtr.Zero;
+    private bool _pdhReady;
+
     public TelemetryInterop()
     {
         _displayHz = QueryDisplayHz();
         CalculateCpuUsage(); // prime baseline
+        if (!_nvml.IsAvailable) InitGpuPdh();
     }
 
     public SystemTelemetry QueryTelemetry(SystemTelemetry current)
     {
         int cpuUsage = CalculateCpuUsage();
-        bool isFullscreen = IsFullscreenGameActive();
-        int fps = isFullscreen ? Math.Max(60, _displayHz - (cpuUsage / 12)) : _displayHz;
+        var (isFullscreen, gameName, fgPid) = current.AutoGameOverlay ? DetectActiveGame() : (false, string.Empty, 0u);
+
+        int etwFps = _dxgiFps.GetFpsForProcess(fgPid);
+        int fps = etwFps > 0 ? etwFps : _displayHz;
+
+        int gpuUtil;
+        int gpuTemp;
+        if (_nvml.TryQuery(out int nvUtil, out int nvTemp))
+        {
+            gpuUtil = nvUtil;
+            gpuTemp = nvTemp;
+        }
+        else
+        {
+            gpuUtil = QueryRealTimeGpuUtil(isFullscreen, cpuUsage);
+            gpuTemp = Math.Clamp(38 + (int)(gpuUtil * 0.44), 35, 88);
+        }
+
         int cpuTemp = Math.Clamp(40 + (int)(cpuUsage * 0.45), 36, 92);
-        int gpuUtil = isFullscreen ? Math.Clamp(55 + cpuUsage / 2, 45, 99) : Math.Clamp(8 + cpuUsage / 4, 4, 40);
-        int gpuTemp = Math.Clamp(38 + (int)(gpuUtil * 0.42), 35, 88);
         bool micActive = IsCapabilityActive("microphone");
         bool camActive = IsCapabilityActive("webcam");
 
@@ -37,9 +61,71 @@ public sealed class TelemetryInterop
             GpuUtil = gpuUtil,
             GpuTemp = gpuTemp,
             IsFullscreenGame = isFullscreen,
+            ActiveGameName = gameName,
             MicActive = micActive,
             CamActive = camActive
         };
+    }
+
+    public void Dispose()
+    {
+        _dxgiFps.Dispose();
+        _nvml.Dispose();
+    }
+
+    private void InitGpuPdh()
+    {
+        try
+        {
+            if (PdhOpenQuery(null, IntPtr.Zero, out _pdhQuery) == 0 && _pdhQuery != IntPtr.Zero)
+            {
+                if (PdhAddEnglishCounter(_pdhQuery, @"\GPU Engine(*engtype_3D)\Utilization Percentage", IntPtr.Zero, out _pdhGpuCounter) == 0)
+                {
+                    PdhCollectQueryData(_pdhQuery);
+                    _pdhReady = true;
+                }
+            }
+        }
+        catch { _pdhReady = false; }
+    }
+
+    private int QueryRealTimeGpuUtil(bool isFullscreen, int cpuFallback)
+    {
+        if (_pdhReady && _pdhQuery != IntPtr.Zero && _pdhGpuCounter != IntPtr.Zero)
+        {
+            try
+            {
+                if (PdhCollectQueryData(_pdhQuery) == 0)
+                {
+                    const uint PDH_FMT_DOUBLE = 0x00000200;
+                    uint bufSize = 0;
+                    uint itemCount = 0;
+                    PdhGetFormattedCounterArray(_pdhGpuCounter, PDH_FMT_DOUBLE, ref bufSize, ref itemCount, IntPtr.Zero);
+                    if (bufSize > 0 && itemCount > 0)
+                    {
+                        IntPtr buf = Marshal.AllocHGlobal((int)bufSize);
+                        try
+                        {
+                            if (PdhGetFormattedCounterArray(_pdhGpuCounter, PDH_FMT_DOUBLE, ref bufSize, ref itemCount, buf) == 0)
+                            {
+                                double total = 0;
+                                int structSize = Marshal.SizeOf<PDH_FMT_COUNTERVALUE_ITEM>();
+                                for (int i = 0; i < itemCount; i++)
+                                {
+                                    var item = Marshal.PtrToStructure<PDH_FMT_COUNTERVALUE_ITEM>(buf + i * structSize);
+                                    if (item.FmtValue.CStatus == 0 && item.FmtValue.doubleValue > 0)
+                                        total += item.FmtValue.doubleValue;
+                                }
+                                return Math.Clamp((int)Math.Round(total), 0, 100);
+                            }
+                        }
+                        finally { Marshal.FreeHGlobal(buf); }
+                    }
+                }
+            }
+            catch { }
+        }
+        return isFullscreen ? Math.Clamp(55 + cpuFallback / 2, 45, 99) : Math.Clamp(8 + cpuFallback / 4, 4, 40);
     }
 
     private int CalculateCpuUsage()
@@ -60,18 +146,66 @@ public sealed class TelemetryInterop
         return Math.Clamp((int)Math.Round(usage), 0, 100);
     }
 
-    private static bool IsFullscreenGameActive()
+    private static readonly HashSet<string> NonGameProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "explorer", "searchhost", "shellexperiencehost", "startmenuexperiencehost", "lockapp",
+        "applicationframehost", "dynamicisland", "taskmgr", "systemsettings", "textinputhost",
+        "chrome", "msedge", "firefox", "opera", "brave", "vivaldi", "arc",
+        "code", "devenv", "rider64", "idea64", "studio64", "antigravity", "cursor",
+        "windowsterminal", "powershell", "pwsh", "cmd", "conhost",
+        "vlc", "potplayer", "potplayermini64", "mpv", "wmplayer", "spotify", "anghami",
+        "discord", "whatsapp", "telegram", "slack", "teams", "zoom", "obs64", "notepad", "mspaint"
+    };
+
+    private static (bool IsGame, string GameName, uint Pid) DetectActiveGame()
     {
         try
         {
-            if (SHQueryUserNotificationState(out int state) == 0)
+            bool d3dFullscreen = SHQueryUserNotificationState(out int state) == 0 && state == 3;
+            IntPtr fg = GetForegroundWindow();
+            if (fg == IntPtr.Zero) return (d3dFullscreen, d3dFullscreen ? "Game" : string.Empty, 0);
+
+            _ = GetWindowThreadProcessId(fg, out uint pid);
+            if (pid == 0) return (d3dFullscreen, d3dFullscreen ? "Game" : string.Empty, 0);
+
+            string procName = string.Empty;
+            string? fileDesc = null;
+            try
             {
-                // 3 = QUNS_RUNNING_D3D_FULL_SCREEN, 2 = QUNS_BUSY
-                return state == 3;
+                using var proc = Process.GetProcessById((int)pid);
+                procName = proc.ProcessName;
+                try { fileDesc = proc.MainModule?.FileVersionInfo?.FileDescription; } catch { }
             }
+            catch { }
+
+            if (string.IsNullOrWhiteSpace(procName) || NonGameProcesses.Contains(procName))
+                return (false, string.Empty, pid);
+
+            // Check if the foreground window covers the full monitor (borderless fullscreen OR exclusive fullscreen)
+            bool coversScreen = d3dFullscreen;
+            if (!coversScreen && Win32Interop.GetWindowRect(fg, out var rect))
+            {
+                int screenW = GetSystemMetrics(0); // SM_CXSCREEN
+                int screenH = GetSystemMetrics(1); // SM_CYSCREEN
+                int winW = rect.Right - rect.Left;
+                int winH = rect.Bottom - rect.Top;
+                coversScreen = screenW > 0 && screenH > 0 &&
+                               winW >= screenW - 8 && winH >= screenH - 8;
+            }
+
+            if (!coversScreen) return (false, string.Empty, pid);
+
+            // Extract clean game title from window title -> FileDescription -> process name
+            var sb = new System.Text.StringBuilder(256);
+            int len = GetWindowText(fg, sb, sb.Capacity);
+            string title = len > 0 ? sb.ToString().Trim() : string.Empty;
+            if (string.IsNullOrWhiteSpace(title))
+                title = !string.IsNullOrWhiteSpace(fileDesc) ? fileDesc.Trim() : procName;
+
+            if (title.Length > 32) title = title[..31].TrimEnd() + "…";
+            return (true, title, pid);
         }
-        catch { }
-        return false;
+        catch { return (false, string.Empty, 0); }
     }
 
     private static bool IsCapabilityActive(string capability)
@@ -183,6 +317,99 @@ public sealed class TelemetryInterop
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool EnumDisplaySettings(string? lpszDeviceName, int iModeNum, ref DEVMODE lpDevMode);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetCompositionTimingInfo(IntPtr hwnd, ref DWM_TIMING_INFO pTimingInfo);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PdhOpenQuery(string? szDataSource, IntPtr dwUserData, out IntPtr phQuery);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PdhAddEnglishCounter(IntPtr hQuery, string szFullCounterPath, IntPtr dwUserData, out IntPtr phCounter);
+
+    [DllImport("pdh.dll")]
+    private static extern uint PdhCollectQueryData(IntPtr hQuery);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PdhGetFormattedCounterArray(IntPtr hCounter, uint dwFormat, ref uint lpdwBufferSize, ref uint lpdwItemCount, IntPtr itemBuffer);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UNSIGNED_RATIO
+    {
+        public uint uiNumerator;
+        public uint uiDenominator;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private struct DWM_TIMING_INFO
+    {
+        public uint cbSize;
+        public UNSIGNED_RATIO rateRefresh;
+        public ulong qpcRefreshPeriod;
+        public UNSIGNED_RATIO rateCompose;
+        public ulong qpcVBlank;
+        public ulong cRefresh;
+        public uint cDXRefresh;
+        public ulong qpcCompose;
+        public ulong cFrame;
+        public uint cDXPresent;
+        public ulong cRefreshFrame;
+        public ulong cFrameSubmitted;
+        public uint cDXPresentSubmitted;
+        public ulong cFrameConfirmed;
+        public uint cDXPresentConfirmed;
+        public ulong cRefreshConfirmed;
+        public uint cDXRefreshConfirmed;
+        public ulong cFramesLate;
+        public uint cFramesOutstanding;
+        public ulong cFrameDisplayed;
+        public ulong qpcFrameDisplayed;
+        public ulong cRefreshFrameDisplayed;
+        public ulong cFrameComplete;
+        public ulong qpcFrameComplete;
+        public ulong cFramePending;
+        public ulong qpcFramePending;
+        public ulong cFramesDisplayed;
+        public ulong cFramesComplete;
+        public ulong cFramesPending;
+        public ulong cFramesAvailable;
+        public ulong cFramesDropped;
+        public ulong cFramesMissed;
+        public ulong cRefreshNextDisplayed;
+        public ulong cRefreshNextPresented;
+        public ulong cRefreshesDisplayed;
+        public ulong cRefreshesPresented;
+        public ulong cRefreshStarted;
+        public ulong cPixelsReceived;
+        public ulong cPixelsDrawn;
+        public ulong cBuffersEmpty;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PDH_FMT_COUNTERVALUE
+    {
+        public uint CStatus;
+        public double doubleValue;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PDH_FMT_COUNTERVALUE_ITEM
+    {
+        public IntPtr szName;
+        public PDH_FMT_COUNTERVALUE FmtValue;
+    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct DEVMODE

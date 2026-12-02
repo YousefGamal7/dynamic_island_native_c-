@@ -51,6 +51,9 @@ public partial class MainWindow : Window
     private DispatcherTimer? _alertDismissTimer;
     private DispatcherTimer? _volumeHudTimer;
     private DispatcherTimer? _mediaInfoHideTimer;
+    private DispatcherTimer? _gameBannerTimer;
+    private bool _showingGameNameBanner;
+    private string _lastDetectedGameName = string.Empty;
     private bool _isMediaPillHovered;
     private bool _showingMiniInfo = true;
     private bool _lastSkipWasPrevious;
@@ -119,6 +122,11 @@ public partial class MainWindow : Window
         {
             UpdateCompactPillText();
             UpdateElapsedTimeLabels();
+            if (_telemetryService.IsGameModeActive && _hwnd != IntPtr.Zero)
+            {
+                // Keep transparent Game Overlay pinned above borderless fullscreen games
+                Win32Interop.BringToTop(_hwnd);
+            }
         };
         _clockTimer.Start();
 
@@ -340,6 +348,43 @@ public partial class MainWindow : Window
         {
             Win32Interop.SetGlobalOutsideClickHook(false, IntPtr.Zero, null);
         }
+
+        ApplyGameOverlayTransparency();
+    }
+
+    private void ApplyGameOverlayTransparency()
+    {
+        bool transparentGameMode = _telemetryService.IsGameModeActive && _currentState == IslandState.Compact && !_isVolumeHudActive;
+        double targetOpacity = transparentGameMode ? 0.56 : 1.0;
+        double targetShadow = transparentGameMode ? 0.18 : 1.0;
+
+        var dur = TimeSpan.FromMilliseconds(220);
+        IslandCapsule.BeginAnimation(OpacityProperty, new DoubleAnimation(targetOpacity, dur));
+        IslandShadowLayer.BeginAnimation(OpacityProperty, new DoubleAnimation(targetShadow, dur));
+
+        if (transparentGameMode && _hwnd != IntPtr.Zero)
+        {
+            Win32Interop.BringToTop(_hwnd);
+        }
+    }
+
+    private void TriggerGameNameBanner(string gameName)
+    {
+        _gameBannerTimer?.Stop();
+        _showingGameNameBanner = true;
+        CompactGameNameText.Text = string.IsNullOrWhiteSpace(gameName) ? "Game Mode Active" : gameName;
+        CompactGameNameText.Visibility = Visibility.Visible;
+        CompactGameStatsPanel.Visibility = Visibility.Collapsed;
+
+        _gameBannerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _gameBannerTimer.Tick += (_, _) =>
+        {
+            _gameBannerTimer?.Stop();
+            _showingGameNameBanner = false;
+            CompactGameNameText.Visibility = Visibility.Collapsed;
+            CompactGameStatsPanel.Visibility = Visibility.Visible;
+        };
+        _gameBannerTimer.Start();
     }
 
     private void ExpandDeck()
@@ -497,10 +542,12 @@ public partial class MainWindow : Window
 
         if (_telemetryService.IsGameModeActive)
         {
-            // Substate 4: Game Mode Telemetry Pill
+            // Substate 4: Transparent Game Mode Overlay (3s Game Name Banner -> FPS + GPU/CPU)
             IdleStripPanel.Visibility = Visibility.Collapsed;
             CompactLeftBadge.Visibility = Visibility.Collapsed;
             CompactGameStrip.Visibility = Visibility.Visible;
+            CompactGameNameText.Visibility = _showingGameNameBanner ? Visibility.Visible : Visibility.Collapsed;
+            CompactGameStatsPanel.Visibility = _showingGameNameBanner ? Visibility.Collapsed : Visibility.Visible;
             CompactGameFps.Text = t.Fps.ToString();
             CompactGameDetail.Text = $"GPU {t.GpuUtil}% · CPU {t.CpuUsage}%";
         }
@@ -1073,8 +1120,25 @@ public partial class MainWindow : Window
         RootContent.FlowDirection = ar ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         GameModeSettingsSwitch.IsChecked = _telemetryService.IsGameModeActive;
         GameModeStatusText.Text = _telemetryService.IsGameModeActive
-            ? "Active · Compact FPS pill & silenced toasts"
-            : "Off · Standard Idle / Activity pill";
+            ? $"Active{(string.IsNullOrWhiteSpace(t.ActiveGameName) ? "" : $" · {t.ActiveGameName}")} · Transparent overlay"
+            : "Auto-detect games · Transparent top-most overlay";
+
+        // Trigger 3-second Game Name Banner whenever a new game is detected
+        if (_telemetryService.IsGameModeActive)
+        {
+            string detected = string.IsNullOrWhiteSpace(t.ActiveGameName) ? "Game Mode" : t.ActiveGameName;
+            if (gameModeChanged || !string.Equals(detected, _lastDetectedGameName, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastDetectedGameName = detected;
+                TriggerGameNameBanner(detected);
+            }
+        }
+        else if (gameModeChanged)
+        {
+            _lastDetectedGameName = string.Empty;
+            _showingGameNameBanner = false;
+            _gameBannerTimer?.Stop();
+        }
         NowPlayingHeader.Text = LocalizationService.Get("nowPlaying", ar);
         PerfHeaderText.Text = LocalizationService.Get("performance", ar);
         LanguageToggleBtn.Content = $"{LocalizationService.Get("interfaceLang", ar)}: {LocalizationService.Get("langCode", ar)}";
@@ -1108,6 +1172,10 @@ public partial class MainWindow : Window
         if (gameModeChanged && _currentState is IslandState.Compact or IslandState.MediaCompact)
         {
             TransitionToState(DetermineCollapsedState());
+        }
+        else if (gameModeChanged)
+        {
+            ApplyGameOverlayTransparency();
         }
     }
 

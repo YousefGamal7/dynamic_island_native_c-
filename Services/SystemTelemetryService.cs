@@ -21,7 +21,7 @@ public sealed class SystemTelemetryService : IDisposable
 
     public SystemTelemetryService()
     {
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
         _timer.Tick += (_, _) => Refresh();
         LoadSettings();
         Refresh();
@@ -38,16 +38,30 @@ public sealed class SystemTelemetryService : IDisposable
         {
             Telemetry = next;
             if (_timer != null)
-                _timer.Interval = TimeSpan.FromMilliseconds(IsGameModeActive ? 1000 : 3000);
+                _timer.Interval = TimeSpan.FromMilliseconds(IsGameModeActive ? 1000 : 1500);
             StateChanged?.Invoke();
         }
     }
 
     public void ToggleGameMode()
     {
-        _manualGameMode = true;
-        Telemetry = Telemetry with { IsFullscreenGame = !Telemetry.IsFullscreenGame };
-        _timer.Interval = TimeSpan.FromMilliseconds(IsGameModeActive ? 1000 : 3000);
+        _manualGameMode = !_manualGameMode || !Telemetry.IsFullscreenGame;
+        bool nextActive = !Telemetry.IsFullscreenGame;
+        if (!nextActive) _manualGameMode = false;
+        Telemetry = Telemetry with
+        {
+            IsFullscreenGame = nextActive,
+            ActiveGameName = nextActive && string.IsNullOrWhiteSpace(Telemetry.ActiveGameName) ? "Game Mode" : (nextActive ? Telemetry.ActiveGameName : string.Empty)
+        };
+        _timer.Interval = TimeSpan.FromMilliseconds(IsGameModeActive ? 1000 : 2000);
+        StateChanged?.Invoke();
+    }
+
+    public void ToggleAutoGameOverlay()
+    {
+        Telemetry = Telemetry with { AutoGameOverlay = !Telemetry.AutoGameOverlay };
+        SaveSettings();
+        Refresh();
         StateChanged?.Invoke();
     }
 
@@ -146,7 +160,8 @@ public sealed class SystemTelemetryService : IDisposable
                 ClickThroughGameMode = r.TryGetProperty("clickThroughGameMode", out var ct) && ct.GetBoolean(),
                 IsArabic = r.TryGetProperty("isArabic", out var ar) && ar.GetBoolean(),
                 ShowMiniPillLyrics = !r.TryGetProperty("showMiniPillLyrics", out var ml) || ml.GetBoolean(),
-                UsePosterOnlyArt = r.TryGetProperty("usePosterOnlyArt", out var po) && po.GetBoolean()
+                UsePosterOnlyArt = r.TryGetProperty("usePosterOnlyArt", out var po) && po.GetBoolean(),
+                AutoGameOverlay = !r.TryGetProperty("autoGameOverlay", out var ag) || ag.GetBoolean()
             };
         }
         catch { }
@@ -163,12 +178,17 @@ public sealed class SystemTelemetryService : IDisposable
                 clickThroughGameMode = Telemetry.ClickThroughGameMode,
                 isArabic = Telemetry.IsArabic,
                 showMiniPillLyrics = Telemetry.ShowMiniPillLyrics,
-                usePosterOnlyArt = Telemetry.UsePosterOnlyArt
+                usePosterOnlyArt = Telemetry.UsePosterOnlyArt,
+                autoGameOverlay = Telemetry.AutoGameOverlay
             });
             File.WriteAllText(SettingsPath, json);
         }
         catch { }
     }
 
-    public void Dispose() => _timer.Stop();
+    public void Dispose()
+    {
+        _timer.Stop();
+        _interop.Dispose();
+    }
 }
