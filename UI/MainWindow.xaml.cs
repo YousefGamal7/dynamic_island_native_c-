@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private readonly IpcNotificationServer _ipcServer;
     private readonly WhatsAppNotificationService _whatsAppService;
     private readonly LyricsService _lyricsService;
+    private readonly AutoUpdateService _updateService;
 
     private IntPtr _hwnd;
     private IslandState _currentState = IslandState.Compact;
@@ -69,7 +70,8 @@ public partial class MainWindow : Window
         AgentService agentService,
         IpcNotificationServer ipcServer,
         WhatsAppNotificationService whatsAppService,
-        LyricsService lyricsService)
+        LyricsService lyricsService,
+        AutoUpdateService updateService)
     {
         _mediaService = mediaService;
         _audioService = audioService;
@@ -80,6 +82,7 @@ public partial class MainWindow : Window
         _ipcServer = ipcServer;
         _whatsAppService = whatsAppService;
         _lyricsService = lyricsService;
+        _updateService = updateService;
 
         _updatingSliders = true;
         InitializeComponent();
@@ -101,6 +104,8 @@ public partial class MainWindow : Window
         _ipcServer.NotificationReceived += evt => Dispatcher.BeginInvoke(() => OnNotificationReceived(evt));
         _whatsAppService.StateChanged += () => Dispatcher.BeginInvoke(RefreshWhatsAppSettingsUi);
         _lyricsService.LyricsLoaded += lyrics => Dispatcher.BeginInvoke(() => OnLyricsLoaded(lyrics));
+        _updateService.StateChanged += () => Dispatcher.BeginInvoke(RefreshUpdateUi);
+        _updateService.UpdateAvailable += info => Dispatcher.BeginInvoke(() => OnUpdateAvailable(info));
         ThemePackageService.Instance.ThemeChanged += () => Dispatcher.BeginInvoke(ApplyActiveTheme);
         PerformanceController.Instance.ModeChanged += () => Dispatcher.BeginInvoke(ApplyPerformanceMode);
 
@@ -155,6 +160,10 @@ public partial class MainWindow : Window
         RefreshTimerUi();
         RefreshAgentUi();
         RefreshWhatsAppSettingsUi();
+        // Sync Antigravity Agent Bridge switch
+        RefreshAntigravityHookUi();
+        RefreshUpdateUi();
+
         UpdateCompactPillText();
 
         TransitionToState(DetermineCollapsedState(), animate: false);
@@ -1531,6 +1540,70 @@ public partial class MainWindow : Window
     private void ToggleWhatsAppBannerBtn_Click(object sender, RoutedEventArgs e) => _whatsAppService.ToggleSystemBanner();
     private void ToggleMiniLyricsBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.ToggleMiniPillLyrics();
     private void ToggleAutoStartBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.ToggleAutoStart();
+    private void RefreshAntigravityHookUi()
+    {
+        bool linked = AntigravityHookInstaller.IsLinked;
+        AntigravityHookSwitch.IsChecked = linked;
+        AntigravityHookStatusText.Text = linked
+            ? "Connected · Live status & Approve/Reject in Notch"
+            : "Disabled · Turn on to link with Antigravity";
+    }
+    private void ToggleAntigravityHookBtn_Click(object sender, RoutedEventArgs e)
+    {
+        AntigravityHookInstaller.SetLinked(AntigravityHookSwitch.IsChecked == true);
+        RefreshAntigravityHookUi();
+    }
+
+    private void RefreshUpdateUi()
+    {
+        UpdateStatusText.Text = _updateService.StatusMessage;
+        bool hasUpdate = _updateService.LatestResult?.UpdateAvailable == true;
+        UpdateActionBtn.IsEnabled = !_updateService.IsBusy;
+        UpdateActionBtn.Content = _updateService.IsBusy
+            ? "Working…"
+            : (hasUpdate ? $"Install v{_updateService.LatestResult!.LatestVersion}" : "Check");
+        UpdateActionBtn.Style = (Style)FindResource(hasUpdate ? "AccentButton" : "PillButton");
+        UpdateStatusText.Foreground = new SolidColorBrush(hasUpdate
+            ? Color.FromRgb(0x10, 0xB9, 0x81)
+            : Color.FromRgb(0x94, 0xA3, 0xB8));
+    }
+
+    private void OnUpdateAvailable(UpdateCheckResult info)
+    {
+        RefreshUpdateUi();
+        OnNotificationReceived(new IslandNotificationEvent
+        {
+            Id = $"update_{info.LatestVersion}",
+            Source = "UPDATE",
+            Title = $"Dynamic Notch v{info.LatestVersion} Ready",
+            Message = "Click Accept to download and install automatically.",
+            Type = IslandEventType.AgentApproval,
+            IsApprovalRequired = true,
+            OnApprove = () => _ = StartUpdateInstallAsync(),
+            OnReject = () => { }
+        });
+    }
+
+    private async Task StartUpdateInstallAsync()
+    {
+        bool launched = await _updateService.DownloadAndInstallAsync();
+        if (launched)
+        {
+            Dispatcher.Invoke(() => Application.Current.Shutdown());
+        }
+    }
+
+    private async void UpdateActionBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updateService.LatestResult?.UpdateAvailable == true)
+        {
+            await StartUpdateInstallAsync();
+        }
+        else
+        {
+            await _updateService.CheckForUpdatesAsync(notifyIfAvailable: false);
+        }
+    }
     private async void RetryLyricsBtn_Click(object sender, RoutedEventArgs e)
     {
         if (!_mediaService.IsMediaActive) return;

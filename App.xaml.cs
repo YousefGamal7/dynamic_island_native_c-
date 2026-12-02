@@ -25,6 +25,7 @@ public partial class App : Application
     private IpcNotificationServer? _ipcServer;
     private WhatsAppNotificationService? _whatsAppService;
     private LyricsService? _lyricsService;
+    private AutoUpdateService? _updateService;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -51,6 +52,7 @@ public partial class App : Application
 
             ThemePackageService.Instance.Init();
             PerformanceController.Instance.Init();
+            AntigravityHookInstaller.EnsureInstalledIfAntigravityPresent();
 
             _mediaService = new SmtcMediaService();
             _audioService = new SystemAudioService();
@@ -61,6 +63,7 @@ public partial class App : Application
             _ipcServer = new IpcNotificationServer(_agentService);
             _whatsAppService = new WhatsAppNotificationService();
             _lyricsService = new LyricsService();
+            _updateService = new AutoUpdateService();
 
             _whatsAppService.NotificationReceived += evt => _ipcServer.Dispatch(evt);
             _ipcServer.Start();
@@ -74,13 +77,21 @@ public partial class App : Application
                 _agentService,
                 _ipcServer,
                 _whatsAppService,
-                _lyricsService);
+                _lyricsService,
+                _updateService);
 
             _mainWindow.Show();
             SetupTrayIcon();
 
             await _mediaService.StartAsync();
             await _whatsAppService.StartAsync();
+
+            // Silent background update check 5 seconds after startup
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(5000);
+                await _updateService.CheckForUpdatesAsync(notifyIfAvailable: true);
+            });
         }
         catch (Exception ex)
         {
