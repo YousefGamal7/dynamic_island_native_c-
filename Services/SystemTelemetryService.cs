@@ -255,7 +255,11 @@ public sealed class SystemTelemetryService : IDisposable
                 AutoGameOverlay = !r.TryGetProperty("autoGameOverlay", out var ag) || ag.GetBoolean(),
                 ApprovalSoundPack = r.TryGetProperty("approvalSoundPack", out var sp) && !string.IsNullOrWhiteSpace(sp.GetString())
                     ? sp.GetString()!
-                    : "Windows11"
+                    : "Windows11",
+                UseMacNotchMode = r.TryGetProperty("useMacNotchMode", out var mn) && mn.GetBoolean(),
+                BackgroundPhotoPath = r.TryGetProperty("backgroundPhotoPath", out var bp) && !string.IsNullOrWhiteSpace(bp.GetString())
+                    ? bp.GetString()!
+                    : string.Empty
             };
             if (Enum.TryParse<ApprovalSoundPack>(Telemetry.ApprovalSoundPack, true, out var parsedPack))
                 NotchSoundService.ActivePack = parsedPack;
@@ -267,6 +271,22 @@ public sealed class SystemTelemetryService : IDisposable
     {
         NotchSoundService.ActivePack = pack;
         Telemetry = Telemetry with { ApprovalSoundPack = pack.ToString() };
+        SaveSettings();
+        StateChanged?.Invoke();
+    }
+
+    public void SetMacNotchMode(bool enabled)
+    {
+        if (Telemetry.UseMacNotchMode == enabled) return;
+        Telemetry = Telemetry with { UseMacNotchMode = enabled };
+        SaveSettings();
+        StateChanged?.Invoke();
+    }
+
+    public void SetBackgroundPhoto(string? path)
+    {
+        string clean = string.IsNullOrWhiteSpace(path) ? string.Empty : path.Trim();
+        Telemetry = Telemetry with { BackgroundPhotoPath = clean };
         SaveSettings();
         StateChanged?.Invoke();
     }
@@ -284,7 +304,9 @@ public sealed class SystemTelemetryService : IDisposable
                 showMiniPillLyrics = Telemetry.ShowMiniPillLyrics,
                 usePosterOnlyArt = Telemetry.UsePosterOnlyArt,
                 autoGameOverlay = Telemetry.AutoGameOverlay,
-                approvalSoundPack = Telemetry.ApprovalSoundPack
+                approvalSoundPack = Telemetry.ApprovalSoundPack,
+                useMacNotchMode = Telemetry.UseMacNotchMode,
+                backgroundPhotoPath = Telemetry.BackgroundPhotoPath
             });
             File.WriteAllText(SettingsPath, json);
         }

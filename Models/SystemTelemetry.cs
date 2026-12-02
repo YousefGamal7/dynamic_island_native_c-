@@ -23,4 +23,6 @@ public sealed record SystemTelemetry
     public bool ShowMiniPillLyrics { get; init; } = true;
     public bool UsePosterOnlyArt { get; init; }
     public string ApprovalSoundPack { get; init; } = "Windows11";
+    public bool UseMacNotchMode { get; init; }
+    public string BackgroundPhotoPath { get; init; } = string.Empty;
 }

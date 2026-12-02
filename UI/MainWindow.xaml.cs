@@ -325,12 +325,16 @@ public partial class MainWindow : Window
         UpdateIdleBarBreathing(nextState == IslandState.Compact && IdleStripPanel.Visibility == Visibility.Visible && !showVolume);
 
         double targetRadius = nextState == IslandState.Expanded ? 24 : target.Height / 2.0;
+        bool isNotch = _telemetryService.Telemetry.UseMacNotchMode;
+        var targetCorner = isNotch
+            ? new CornerRadius(0, 0, targetRadius, targetRadius)
+            : new CornerRadius(targetRadius);
 
         if (!animate)
         {
             IslandCapsule.Width = target.Width;
             IslandCapsule.Height = target.Height;
-            IslandCapsule.CornerRadius = new CornerRadius(targetRadius);
+            IslandCapsule.CornerRadius = targetCorner;
         }
         else
         {
@@ -339,7 +343,7 @@ public partial class MainWindow : Window
 
             IslandCapsule.BeginAnimation(WidthProperty, new DoubleAnimation(target.Width, dur) { EasingFunction = ease });
             IslandCapsule.BeginAnimation(HeightProperty, new DoubleAnimation(target.Height, dur) { EasingFunction = ease });
-            IslandCapsule.CornerRadius = new CornerRadius(targetRadius);
+            IslandCapsule.CornerRadius = targetCorner;
         }
 
         if (nextState == IslandState.Expanded)
@@ -430,7 +434,7 @@ public partial class MainWindow : Window
         double capsuleW = (IslandCapsule.ActualWidth > 0 ? IslandCapsule.ActualWidth : IslandCapsule.Width) * _uiScale;
         double capsuleH = (IslandCapsule.ActualHeight > 0 ? IslandCapsule.ActualHeight : IslandCapsule.Height) * _uiScale;
         double leftLogical = (Width - capsuleW) / 2.0;
-        double topLogical = IslandConstants.TopOffset;
+        double topLogical = _telemetryService.Telemetry.UseMacNotchMode ? 0.0 : IslandConstants.TopOffset;
 
         double hitL = winRect.Left + (leftLogical - 6) * scaleX;
         double hitT = winRect.Top + (topLogical - 6) * scaleY;
@@ -1283,8 +1287,10 @@ public partial class MainWindow : Window
             RollMiniPillTo(showInfo: false, showLyric: false, showIdleBar: true, animate: true);
         }
 
-        // Sync Media Artwork Style (Vinyl Disc vs Poster Only)
+        // Sync Media Artwork Style (Vinyl Disc vs Poster Only), Notch Shape Mode, and Background Photo
         ApplyArtworkStyle(t.UsePosterOnlyArt);
+        ApplyNotchShapeMode(t.UseMacNotchMode);
+        ApplyBackgroundPhoto(t.BackgroundPhotoPath);
 
         // Sync Windows Auto-Start switch
         bool autoStart = _telemetryService.IsAutoStartEnabled;
@@ -1868,6 +1874,91 @@ public partial class MainWindow : Window
     }
     private void ArtStyleVinylBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.SetPosterOnlyArt(false);
     private void ArtStylePosterBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.SetPosterOnlyArt(true);
+    private void ShapeIslandBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.SetMacNotchMode(false);
+    private void ShapeNotchBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.SetMacNotchMode(true);
+
+    private void PickBgPhotoBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _isDialogOpen = true;
+        try
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Choose Background Photo for Dynamic Notch",
+                Filter = "Image Files (*.png;*.jpg;*.jpeg;*.webp;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.bmp|All Files (*.*)|*.*"
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                _telemetryService.SetBackgroundPhoto(dlg.FileName);
+            }
+        }
+        finally { _isDialogOpen = false; }
+    }
+
+    private void ClearBgPhotoBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.SetBackgroundPhoto(string.Empty);
+
+    private bool? _lastAppliedNotchMode;
+    private string? _lastAppliedBgPhoto;
+
+    private void ApplyNotchShapeMode(bool useNotch)
+    {
+        if (_lastAppliedNotchMode == useNotch) return;
+        _lastAppliedNotchMode = useNotch;
+
+        CapsuleHostGrid.Margin = new Thickness(0, useNotch ? 0 : IslandConstants.TopOffset, 0, 0);
+        IslandCapsule.BorderThickness = useNotch ? new Thickness(1, 0, 1, 1) : new Thickness(1);
+
+        double radius = _currentState == IslandState.Expanded
+            ? 24
+            : (IslandCapsule.Height > 0 ? IslandCapsule.Height / 2.0 : 17);
+        IslandCapsule.CornerRadius = useNotch
+            ? new CornerRadius(0, 0, radius, radius)
+            : new CornerRadius(radius);
+
+        ShapeIslandBtn.Style = (Style)FindResource(useNotch ? "PillButton" : "AccentButton");
+        ShapeNotchBtn.Style = (Style)FindResource(useNotch ? "AccentButton" : "PillButton");
+        NotchStyleDescText.Text = useNotch
+            ? "MacBook Notch · Flush to top screen edge"
+            : "Dynamic Island · Floating pill below top edge";
+
+        if (useNotch && !_isMoveMode)
+            Top = 0;
+    }
+
+    private void ApplyBackgroundPhoto(string? path)
+    {
+        string normalized = path ?? string.Empty;
+        if (string.Equals(_lastAppliedBgPhoto, normalized, StringComparison.OrdinalIgnoreCase)) return;
+        _lastAppliedBgPhoto = normalized;
+
+        if (!string.IsNullOrWhiteSpace(normalized) && System.IO.File.Exists(normalized))
+        {
+            try
+            {
+                var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                bmp.BeginInit();
+                bmp.UriSource = new Uri(normalized, UriKind.Absolute);
+                bmp.DecodePixelWidth = 680;
+                bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                bmp.EndInit();
+                bmp.Freeze();
+
+                var brush = new ImageBrush(bmp) { Stretch = Stretch.UniformToFill };
+                brush.Freeze();
+                CapsulePhotoLayer.Background = brush;
+                CapsulePhotoLayer.Visibility = Visibility.Visible;
+                BgPhotoStatusText.Text = System.IO.Path.GetFileName(normalized);
+                ClearBgPhotoBtn.Visibility = Visibility.Visible;
+                return;
+            }
+            catch { }
+        }
+
+        CapsulePhotoLayer.Background = null;
+        CapsulePhotoLayer.Visibility = Visibility.Collapsed;
+        BgPhotoStatusText.Text = "None · Using theme gradient";
+        ClearBgPhotoBtn.Visibility = Visibility.Collapsed;
+    }
     private void PerfModeBtn_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && Enum.TryParse<PerformanceMode>(btn.Tag?.ToString(), out var mode))
