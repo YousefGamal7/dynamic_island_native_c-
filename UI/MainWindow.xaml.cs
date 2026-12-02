@@ -1518,7 +1518,7 @@ public partial class MainWindow : Window
         bool useAdaptive = theme.AdaptiveColors.Enabled && _mediaService.IsMediaActive;
         var primary = _mediaService.State.PosterColor;
         var secondary = _mediaService.State.SecondaryPosterColor;
-        string sig = $"{theme.BasePath}|{theme.ThemeName}|{useAdaptive}|{primary}|{secondary}|{ThemePackageService.Instance.InstalledThemes.Count}";
+        string sig = $"{theme.BasePath}|{theme.ThemeName}|{useAdaptive}|{primary}|{secondary}|{ThemePackageService.Instance.InstalledThemes.Count}|{_telemetryService.Telemetry.BackgroundPhotoPath}";
         if (sig == _lastThemeSignature) return;
         _lastThemeSignature = sig;
 
@@ -2167,6 +2167,7 @@ public partial class MainWindow : Window
         CapsulePhotoLayer.Visibility = Visibility.Collapsed;
         BgPhotoStatusText.Text = "None · Using theme gradient";
         ClearBgPhotoBtn.Visibility = Visibility.Collapsed;
+        ApplyActiveTheme();
     }
     private void PerfModeBtn_Click(object sender, RoutedEventArgs e)
     {
