@@ -141,16 +141,16 @@
                     </Grid>
                     <Grid Grid.Column="1" Margin="8,0" VerticalAlignment="Center" Height="32" ClipToBounds="True">
                         <!-- Song-colored idle bar (rolls in when no synced lyrics after 5s) -->
-                        <Border x:Name="MediaIdleBar" Width="40" Height="3" CornerRadius="1.5" Background="{DynamicResource ThemeAccentBrush}" Opacity="0.85" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border x:Name="MediaIdleBar" Width="40" Height="3" CornerRadius="1.5" Background="{DynamicResource ThemeAccentBrush}" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <Border.RenderTransform>
-                                <TranslateTransform x:Name="MiniIdleBarTranslate" Y="26"/>
+                                <TranslateTransform x:Name="MiniIdleBarTranslate" Y="44"/>
                             </Border.RenderTransform>
                         </Border>
                         <!-- Live Synced Lyric Line (rolls up line-by-line!) -->
                         <TextBlock x:Name="MediaLyricText" Text="" Foreground="#F1F5F9" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="1">
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0">
                             <TextBlock.RenderTransform>
-                                <TranslateTransform x:Name="MiniLyricTranslate" Y="26"/>
+                                <TranslateTransform x:Name="MiniLyricTranslate" Y="44"/>
                             </TextBlock.RenderTransform>
                         </TextBlock>
                         <!-- Track Title & Artist (rolls up cleanly on skip/hover) -->
@@ -325,7 +325,11 @@
                                         </StackPanel>
                                     </Grid>
                                     <StackPanel Grid.Row="2" Margin="0,0,0,2">
-                                        <Slider x:Name="MediaSeekSlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="180" Value="0" ValueChanged="MediaSeekSlider_ValueChanged"/>
+                                        <Slider x:Name="MediaSeekSlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="180" Value="0"
+                                                Height="18" Background="Transparent" IsMoveToPointEnabled="True" Cursor="Hand"
+                                                PreviewMouseLeftButtonDown="MediaSeekSlider_PreviewMouseLeftButtonDown"
+                                                PreviewMouseLeftButtonUp="MediaSeekSlider_PreviewMouseLeftButtonUp"
+                                                ValueChanged="MediaSeekSlider_ValueChanged"/>
                                         <DockPanel Margin="1,-2,1,0">
                                             <TextBlock x:Name="DeckElapsedText" Text="0:00" Foreground="#94A3B8" FontFamily="Consolas" FontSize="9.5"/>
                                             <TextBlock x:Name="DeckTotalText" Text="0:00" Foreground="#64748B" FontFamily="Consolas" FontSize="9.5" HorizontalAlignment="Right"/>
@@ -760,7 +764,7 @@
                                             <DockPanel>
                                                 <StackPanel>
                                                     <TextBlock Text="Software Update" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="UpdateStatusText" Text="v1.1.6 · Up to date" Foreground="#94A3B8" FontSize="10.5" Margin="0,2,0,0"/>
+                                                    <TextBlock x:Name="UpdateStatusText" Text="v1.1.7 · Up to date" Foreground="#94A3B8" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <Button x:Name="UpdateActionBtn" Content="Check" Style="{StaticResource PillButton}" Height="28" Padding="14,0" HorizontalAlignment="Right" Click="UpdateActionBtn_Click"/>
                                             </DockPanel>
@@ -843,7 +847,7 @@
                                         </Border>
 
                                         <!-- Antigravity AI Agent Hook Integration -->
-                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10">
+                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
                                             <DockPanel>
                                                 <StackPanel>
                                                     <TextBlock Text="Antigravity Agent Bridge" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
@@ -851,6 +855,31 @@
                                                 </StackPanel>
                                                 <CheckBox x:Name="AntigravityHookSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleAntigravityHookBtn_Click"/>
                                             </DockPanel>
+                                        </Border>
+
+                                        <!-- Approval Sound Pack Picker with Live Preview -->
+                                        <Border Background="#CC161A21" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="14" Padding="12,10">
+                                            <StackPanel>
+                                                <DockPanel Margin="0,0,0,8">
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="Approval Sound Pack" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="Click any pack to select &amp; preview" Foreground="#94A3B8" FontSize="10"/>
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                        <Button Content="Accept" Style="{StaticResource PillButton}" Height="24" Padding="9,0" Margin="0,0,4,0" Click="PreviewApproveSoundBtn_Click"/>
+                                                        <Button Content="Reject" Style="{StaticResource PillButton}" Height="24" Padding="9,0" Click="PreviewRejectSoundBtn_Click"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                                <WrapPanel x:Name="SoundPackPanel">
+                                                    <Button x:Name="SoundPackWin11Btn" Tag="Windows11" Content="Windows 11" Style="{StaticResource AccentButton}" Height="26" Padding="10,0" Margin="0,0,5,5" Click="SoundPackBtn_Click"/>
+                                                    <Button x:Name="SoundPackBubbleBtn" Tag="BubblePop" Content="Bubble Pop" Style="{StaticResource PillButton}" Height="26" Padding="10,0" Margin="0,0,5,5" Click="SoundPackBtn_Click"/>
+                                                    <Button x:Name="SoundPackTactileBtn" Tag="TactileClick" Content="Tactile Click" Style="{StaticResource PillButton}" Height="26" Padding="10,0" Margin="0,0,5,5" Click="SoundPackBtn_Click"/>
+                                                    <Button x:Name="SoundPackKalimbaBtn" Tag="Kalimba" Content="Kalimba" Style="{StaticResource PillButton}" Height="26" Padding="10,0" Margin="0,0,5,5" Click="SoundPackBtn_Click"/>
+                                                    <Button x:Name="SoundPackGlassyBtn" Tag="Glassy" Content="Glassy" Style="{StaticResource PillButton}" Height="26" Padding="10,0" Margin="0,0,5,5" Click="SoundPackBtn_Click"/>
+                                                    <Button x:Name="SoundPackSciFiBtn" Tag="SciFi" Content="Sci-Fi" Style="{StaticResource PillButton}" Height="26" Padding="10,0" Margin="0,0,5,5" Click="SoundPackBtn_Click"/>
+                                                    <Button x:Name="SoundPackMutedBtn" Tag="Muted" Content="Muted" Style="{StaticResource PillButton}" Height="26" Padding="10,0" Margin="0,0,5,5" Click="SoundPackBtn_Click"/>
+                                                </WrapPanel>
+                                            </StackPanel>
                                         </Border>
                                     </StackPanel>
 

@@ -170,6 +170,7 @@ public partial class MainWindow : Window
         RefreshWhatsAppSettingsUi();
         // Sync Antigravity Agent Bridge switch
         RefreshAntigravityHookUi();
+        RefreshSoundPackUi();
         RefreshUpdateUi();
         EnableLiveFpsRow.Visibility = _telemetryService.IsEtwFpsActive ? Visibility.Collapsed : Visibility.Visible;
 
@@ -533,7 +534,7 @@ public partial class MainWindow : Window
         MiniElapsedText.Text = formatted;
         DeckElapsedText.Text = formatted;
 
-        if (!MediaSeekSlider.IsMouseCaptureWithin)
+        if (!_isSeekingMedia && !MediaSeekSlider.IsMouseCaptureWithin)
         {
             _updatingSliders = true;
             MediaSeekSlider.Value = Math.Clamp(pos, 0, MediaSeekSlider.Maximum);
@@ -638,41 +639,55 @@ public partial class MainWindow : Window
         UpdateIdleBarBreathing(_currentState == IslandState.Compact && IdleStripPanel.Visibility == Visibility.Visible && !_isVolumeHudActive);
     }
 
-    private void RollMiniPillTo(bool showInfo, bool showLyric, bool showIdleBar, bool animate = true)
+    private void RollMiniPillTo(bool showInfo, bool showLyric, bool showIdleBar, bool animate = true, bool forceRollLyric = false)
     {
         bool useAnim = animate && PerformanceController.Instance.Mode != PerformanceMode.Potato;
         var dur = TimeSpan.FromMilliseconds(260);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-        void ApplyRoll(TranslateTransform tr, UIElement el, bool visible, double targetOpacity = 1.0)
+        void ApplyRoll(TranslateTransform tr, UIElement el, bool visible, double targetOpacity = 1.0, bool forceRoll = false)
         {
-            el.BeginAnimation(OpacityProperty, null);
-            el.Opacity = targetOpacity;
             if (!useAnim)
             {
+                el.BeginAnimation(OpacityProperty, null);
                 tr.BeginAnimation(TranslateTransform.YProperty, null);
-                tr.Y = visible ? 0 : 26;
+                el.Opacity = visible ? targetOpacity : 0.0;
+                tr.Y = visible ? 0 : 44;
                 return;
             }
 
             if (visible)
             {
-                double fromY = Math.Abs(tr.Y) < 1.0 ? 22 : (tr.Y < 0 ? 22 : tr.Y);
+                // If already visible at Y == 0 (e.g. hover/mouse-leave on song title), don't roll it in again!
+                if (!forceRoll && Math.Abs(tr.Y) < 1.0 && el.Opacity > 0.5)
+                    return;
+
+                el.BeginAnimation(OpacityProperty, null);
+                el.Opacity = targetOpacity;
+                double fromY = (forceRoll || tr.Y <= 0) ? 38 : tr.Y;
                 tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, 0, dur) { EasingFunction = ease });
             }
-            else if (Math.Abs(tr.Y) < 20)
+            else if (Math.Abs(tr.Y) < 20 && el.Opacity > 0.05)
             {
-                tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(tr.Y, -26, dur) { EasingFunction = ease });
+                // Roll cleanly up and out of the 32px clip (to -44 so zero stray pixels ever peek at the bottom!)
+                var outAnim = new DoubleAnimation(tr.Y, -44, dur) { EasingFunction = ease };
+                outAnim.Completed += (_, _) =>
+                {
+                    if (tr.Y <= -40) el.Opacity = 0.0;
+                };
+                tr.BeginAnimation(TranslateTransform.YProperty, outAnim);
             }
             else
             {
+                el.BeginAnimation(OpacityProperty, null);
                 tr.BeginAnimation(TranslateTransform.YProperty, null);
-                tr.Y = 26;
+                el.Opacity = 0.0;
+                tr.Y = 44;
             }
         }
 
         ApplyRoll(MiniInfoTranslate, MediaInfoPanel, showInfo, 1.0);
-        ApplyRoll(MiniLyricTranslate, MediaLyricText, showLyric, 1.0);
+        ApplyRoll(MiniLyricTranslate, MediaLyricText, showLyric, 1.0, forceRollLyric);
         ApplyRoll(MiniIdleBarTranslate, MediaIdleBar, showIdleBar, 0.85);
     }
 
@@ -777,13 +792,14 @@ public partial class MainWindow : Window
 
         for (int i = 0; i < lyrics.Lines.Count; i++)
         {
+            var line = lyrics.Lines[i];
             var group = new TransformGroup();
             group.Children.Add(new ScaleTransform(0.95, 0.95));
             group.Children.Add(new TranslateTransform(0, 0));
 
-            LyricsLinesPanel.Children.Add(new TextBlock
+            var tb = new TextBlock
             {
-                Text = lyrics.Lines[i].Text,
+                Text = line.Text,
                 Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
                 FontSize = 13,
                 FontWeight = FontWeights.Medium,
@@ -792,9 +808,36 @@ public partial class MainWindow : Window
                 TextAlignment = TextAlignment.Center,
                 RenderTransformOrigin = new System.Windows.Point(0.5, 0.5),
                 RenderTransform = group,
-                Margin = new Thickness(6, 5, 6, 5),
+                Padding = new Thickness(10, 4, 10, 4),
+                Margin = new Thickness(4, 2, 4, 2),
+                Background = System.Windows.Media.Brushes.Transparent,
                 Opacity = 0.55
-            });
+            };
+
+            if (lyrics.HasSyncedLyrics)
+            {
+                double jumpSec = line.TimeSeconds;
+                tb.Cursor = System.Windows.Input.Cursors.Hand;
+                tb.ToolTip = $"Jump to {FormatTrackTime(jumpSec)}";
+                tb.MouseEnter += (_, _) =>
+                {
+                    tb.BeginAnimation(OpacityProperty, null);
+                    tb.Opacity = 1.0;
+                };
+                tb.MouseLeave += (_, _) =>
+                {
+                    int idx = LyricsLinesPanel.Children.IndexOf(tb);
+                    if (idx != _lastLyricLineIndex)
+                        tb.Opacity = idx < _lastLyricLineIndex ? 0.32 : 0.60;
+                };
+                tb.MouseLeftButtonUp += async (_, e) =>
+                {
+                    e.Handled = true;
+                    await SeekToSecondsAsync(jumpSec);
+                };
+            }
+
+            LyricsLinesPanel.Children.Add(tb);
         }
     }
 
@@ -847,7 +890,7 @@ public partial class MainWindow : Window
         // Crisp roll-up animation for the new lyric line in Media Compact Pill (if enabled, no fade!)
         if (_telemetryService.Telemetry.ShowMiniPillLyrics && !_showingMiniInfo && !_isMediaPillHovered && MediaCompactView.Visibility == Visibility.Visible)
         {
-            RollMiniPillTo(showInfo: false, showLyric: true, showIdleBar: false, animate: true);
+            RollMiniPillTo(showInfo: false, showLyric: true, showIdleBar: false, animate: true, forceRollLyric: true);
         }
 
         // Animated highlight + smooth centered scroll in Lyrics Deck
@@ -1029,6 +1072,9 @@ public partial class MainWindow : Window
         AlertRejectBtn.Visibility = isApproval ? Visibility.Visible : Visibility.Collapsed;
 
         TransitionToState(IslandState.Alert);
+
+        if (isApproval && !_telemetryService.IsGameModeActive)
+            NotchSoundService.PlayApprovalPrompt();
 
         if (!isApproval)
         {
@@ -1316,16 +1362,32 @@ public partial class MainWindow : Window
             (byte)Math.Clamp(baseCol.B * inv + tint.B * amount, 0, 255));
     }
 
+    private string _lastThemeSignature = string.Empty;
+    private string _lastThemeGridKey = string.Empty;
+
+    private static SolidColorBrush FrozenBrush(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
     private void ApplyActiveTheme()
     {
         var theme = ThemePackageService.Instance.ActiveTheme;
+        bool useAdaptive = theme.AdaptiveColors.Enabled && _mediaService.IsMediaActive;
+        var primary = _mediaService.State.PosterColor;
+        var secondary = _mediaService.State.SecondaryPosterColor;
+        string sig = $"{theme.BasePath}|{theme.ThemeName}|{useAdaptive}|{primary}|{secondary}|{ThemePackageService.Instance.InstalledThemes.Count}";
+        if (sig == _lastThemeSignature) return;
+        _lastThemeSignature = sig;
+
         var baseBg = DynamicIslandThemeModel.ParseHex(theme.IslandConfig.BackgroundHex, Color.FromRgb(0x09, 0x09, 0x0B));
         var staticAccent = DynamicIslandThemeModel.ParseHex(theme.IslandConfig.AccentHex, Color.FromRgb(0x5E, 0xEA, 0xD4));
         byte alpha = (byte)Math.Clamp((int)(theme.IslandConfig.Opacity * 255), 190, 255);
         ActiveThemeText.Text = $"Active: {theme.ThemeName}";
 
-        bool useAdaptive = theme.AdaptiveColors.Enabled && _mediaService.IsMediaActive;
-        Color rawAccent = useAdaptive ? _mediaService.State.PosterColor : staticAccent;
+        Color rawAccent = useAdaptive ? primary : staticAccent;
         // Soften overly saturated / harsh album colors so buttons & fills stay Matte Obsidian stealth
         Color activeAccent = useAdaptive ? BlendColor(rawAccent, Color.FromRgb(0x94, 0xA3, 0xB8), 0.22) : staticAccent;
         Color surfaceTint = BlendColor(Color.FromRgb(0x16, 0x1A, 0x21), activeAccent, 0.05);
@@ -1335,48 +1397,51 @@ public partial class MainWindow : Window
         double lum = (0.299 * activeAccent.R + 0.587 * activeAccent.G + 0.114 * activeAccent.B) / 255.0;
         Color accentText = lum > 0.58 ? Color.FromRgb(0x0C, 0x0E, 0x11) : Color.FromRgb(0xFF, 0xFF, 0xFF);
 
-        // Update global DynamicResources so EVERY switch, button, slider, volume bar, and scrollbar takes the active theme!
+        // Update global DynamicResources with frozen brushes for zero WPF render-thread overhead
         var res = Application.Current.Resources;
-        res["ThemeAccentBrush"] = new SolidColorBrush(activeAccent);
-        res["ThemeAccentTextBrush"] = new SolidColorBrush(accentText);
-        res["ThemeAccentSoftBrush"] = new SolidColorBrush(Color.FromArgb(24, activeAccent.R, activeAccent.G, activeAccent.B));
-        res["ThemeAccentBorderBrush"] = new SolidColorBrush(Color.FromArgb(72, activeAccent.R, activeAccent.G, activeAccent.B));
-        res["ThemeSurfaceBrush"] = new SolidColorBrush(surfaceTint);
-        res["ThemeBorderBrush"] = new SolidColorBrush(borderTint);
+        var accentBrush = FrozenBrush(activeAccent);
+        res["ThemeAccentBrush"] = accentBrush;
+        res["ThemeAccentTextBrush"] = FrozenBrush(accentText);
+        res["ThemeAccentSoftBrush"] = FrozenBrush(Color.FromArgb(24, activeAccent.R, activeAccent.G, activeAccent.B));
+        res["ThemeAccentBorderBrush"] = FrozenBrush(Color.FromArgb(72, activeAccent.R, activeAccent.G, activeAccent.B));
+        res["ThemeSurfaceBrush"] = FrozenBrush(surfaceTint);
+        res["ThemeBorderBrush"] = FrozenBrush(borderTint);
 
         if (useAdaptive)
         {
             double intensity = Math.Clamp(theme.AdaptiveColors.Intensity, 0.2, 1.0);
-            var primary = _mediaService.State.PosterColor;
-            var secondary = _mediaService.State.SecondaryPosterColor;
-
             var tone1 = BlendColor(baseBg, activeAccent, 0.16 * intensity);
             var tone2 = BlendColor(baseBg, secondary, 0.10 * intensity);
 
-            IslandCapsule.Background = new LinearGradientBrush(
+            var grad = new LinearGradientBrush(
                 Color.FromArgb(alpha, tone1.R, tone1.G, tone1.B),
                 Color.FromArgb(alpha, tone2.R, tone2.G, tone2.B),
                 new System.Windows.Point(0, 0),
                 new System.Windows.Point(1, 1));
-
-            IslandCapsule.BorderBrush = new SolidColorBrush(Color.FromArgb(72, activeAccent.R, activeAccent.G, activeAccent.B));
+            grad.Freeze();
+            IslandCapsule.Background = grad;
+            IslandCapsule.BorderBrush = FrozenBrush(Color.FromArgb(72, activeAccent.R, activeAccent.G, activeAccent.B));
         }
         else
         {
-            IslandCapsule.Background = new SolidColorBrush(Color.FromArgb(alpha, baseBg.R, baseBg.G, baseBg.B));
-            IslandCapsule.BorderBrush = new SolidColorBrush(Color.FromArgb(75, staticAccent.R, staticAccent.G, staticAccent.B));
+            IslandCapsule.Background = FrozenBrush(Color.FromArgb(alpha, baseBg.R, baseBg.G, baseBg.B));
+            IslandCapsule.BorderBrush = FrozenBrush(Color.FromArgb(75, staticAccent.R, staticAccent.G, staticAccent.B));
         }
 
-        var waveBrush = new SolidColorBrush(activeAccent);
-        WaveBar1.Background = waveBrush;
-        WaveBar2.Background = waveBrush;
-        WaveBar3.Background = waveBrush;
-        WaveBar4.Background = waveBrush;
-        MediaIdleBar.Background = waveBrush;
-        TimerBigText.Foreground = waveBrush;
-        SwSubText.Foreground = waveBrush;
+        WaveBar1.Background = accentBrush;
+        WaveBar2.Background = accentBrush;
+        WaveBar3.Background = accentBrush;
+        WaveBar4.Background = accentBrush;
+        MediaIdleBar.Background = accentBrush;
+        TimerBigText.Foreground = accentBrush;
+        SwSubText.Foreground = accentBrush;
 
-        RebuildThemesWidgetGrid();
+        string gridKey = $"{theme.BasePath}|{ThemePackageService.Instance.InstalledThemes.Count}";
+        if (gridKey != _lastThemeGridKey)
+        {
+            _lastThemeGridKey = gridKey;
+            RebuildThemesWidgetGrid();
+        }
     }
 
     private void RebuildThemesWidgetGrid()
@@ -1639,14 +1704,62 @@ public partial class MainWindow : Window
         _lastSkipWasPrevious = true;
         await _mediaService.PreviousAsync();
     }
+    private bool _isSeekingMedia;
+
+    private async Task SeekToSecondsAsync(double targetSeconds)
+    {
+        double clamped = MediaSeekSlider.Maximum > 0
+            ? Math.Clamp(targetSeconds, 0, MediaSeekSlider.Maximum)
+            : Math.Max(0, targetSeconds);
+
+        _basePosSeconds = clamped;
+        _basePosTimestamp = DateTime.UtcNow;
+        _lastLyricLineIndex = -1;
+
+        _updatingSliders = true;
+        MediaSeekSlider.Value = clamped;
+        _updatingSliders = false;
+
+        string formatted = FormatTrackTime(clamped);
+        MiniElapsedText.Text = formatted;
+        DeckElapsedText.Text = formatted;
+
+        await _mediaService.SeekAsync(clamped);
+        UpdateActiveLyricLine();
+    }
+
+    private async void MediaSeekSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _isSeekingMedia = true;
+        if (MediaSeekSlider.ActualWidth > 0 && MediaSeekSlider.Maximum > 0)
+        {
+            double ratio = Math.Clamp(e.GetPosition(MediaSeekSlider).X / MediaSeekSlider.ActualWidth, 0.0, 1.0);
+            double clickedSec = ratio * MediaSeekSlider.Maximum;
+            await SeekToSecondsAsync(clickedSec);
+        }
+    }
+
+    private async void MediaSeekSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isSeekingMedia) return;
+        _isSeekingMedia = false;
+        await SeekToSecondsAsync(MediaSeekSlider.Value);
+    }
+
     private async void MediaSeekSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (!_updatingSliders && MediaSeekSlider.IsMouseCaptureWithin)
+        if (_updatingSliders) return;
+        if (_isSeekingMedia || MediaSeekSlider.IsMouseCaptureWithin)
         {
+            string formatted = FormatTrackTime(e.NewValue);
+            MiniElapsedText.Text = formatted;
+            DeckElapsedText.Text = formatted;
             _basePosSeconds = e.NewValue;
             _basePosTimestamp = DateTime.UtcNow;
-            _lastLyricLineIndex = -1;
-            await _mediaService.SeekAsync(e.NewValue);
+            if (!MediaSeekSlider.IsMouseCaptureWithin)
+            {
+                await SeekToSecondsAsync(e.NewValue);
+            }
         }
     }
 
@@ -1681,14 +1794,35 @@ public partial class MainWindow : Window
     private void SwStartBtn_Click(object sender, RoutedEventArgs e) => _timerService.StopwatchStartStop();
     private void SwLapBtn_Click(object sender, RoutedEventArgs e) => _timerService.StopwatchLapOrReset();
 
-    private void AgentApproveBtn_Click(object sender, RoutedEventArgs e) => _agentService.ApproveEdit();
-    private void AgentRejectBtn_Click(object sender, RoutedEventArgs e) => _agentService.RejectEdit();
-    private void AlertApproveBtn_Click(object sender, RoutedEventArgs e) { _activeAlert?.OnApprove?.Invoke(); DismissAlert(); }
-    private void AlertRejectBtn_Click(object sender, RoutedEventArgs e) { _activeAlert?.OnReject?.Invoke(); DismissAlert(); }
+    private void AgentApproveBtn_Click(object sender, RoutedEventArgs e)
+    {
+        NotchSoundService.PlayApprove();
+        _agentService.ApproveEdit();
+    }
+    private void AgentRejectBtn_Click(object sender, RoutedEventArgs e)
+    {
+        NotchSoundService.PlayReject();
+        _agentService.RejectEdit();
+    }
+    private void AlertApproveBtn_Click(object sender, RoutedEventArgs e)
+    {
+        NotchSoundService.PlayApprove();
+        _activeAlert?.OnApprove?.Invoke();
+        DismissAlert();
+    }
+    private void AlertRejectBtn_Click(object sender, RoutedEventArgs e)
+    {
+        NotchSoundService.PlayReject();
+        _activeAlert?.OnReject?.Invoke();
+        DismissAlert();
+    }
     private void AlertDismissBtn_Click(object sender, RoutedEventArgs e)
     {
         if (_activeAlert?.IsApprovalRequired == true)
+        {
+            NotchSoundService.PlayReject();
             _activeAlert.OnReject?.Invoke();
+        }
         DismissAlert();
     }
 
@@ -1729,6 +1863,31 @@ public partial class MainWindow : Window
         AntigravityHookInstaller.SetLinked(AntigravityHookSwitch.IsChecked == true);
         RefreshAntigravityHookUi();
     }
+
+    private void RefreshSoundPackUi()
+    {
+        string active = NotchSoundService.ActivePack.ToString();
+        var accentStyle = (Style)FindResource("AccentButton");
+        var pillStyle = (Style)FindResource("PillButton");
+        foreach (var child in SoundPackPanel.Children)
+        {
+            if (child is Button btn && btn.Tag is string tag)
+                btn.Style = string.Equals(tag, active, StringComparison.OrdinalIgnoreCase) ? accentStyle : pillStyle;
+        }
+    }
+
+    private void SoundPackBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag && Enum.TryParse<ApprovalSoundPack>(tag, true, out var pack))
+        {
+            _telemetryService.SetApprovalSoundPack(pack);
+            RefreshSoundPackUi();
+            NotchSoundService.Play(pack, "approve");
+        }
+    }
+
+    private void PreviewApproveSoundBtn_Click(object sender, RoutedEventArgs e) => NotchSoundService.PlayApprove();
+    private void PreviewRejectSoundBtn_Click(object sender, RoutedEventArgs e) => NotchSoundService.PlayReject();
 
     private void RefreshUpdateUi()
     {

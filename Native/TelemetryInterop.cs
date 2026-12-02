@@ -262,10 +262,14 @@ public sealed class TelemetryInterop : IDisposable
                 return false;
             }
 
-            // For microphone, verify ANY active capture endpoint is available and unmuted (supports secondary/USB/headset mics)
-            if (capability.Equals("microphone", StringComparison.OrdinalIgnoreCase) && !CoreAudioInterop.IsAnyMicAvailableAndUnmuted())
+            // For microphone: first check live CoreAudio capture sessions across ALL active unmuted mics
+            // (detects Discord, games, browsers, and secondary/USB/Bluetooth mics reliably on every PC)
+            if (capability.Equals("microphone", StringComparison.OrdinalIgnoreCase))
             {
-                return false;
+                if (CoreAudioInterop.HasActiveMicCaptureSession())
+                    return true;
+                if (!CoreAudioInterop.IsAnyMicAvailableAndUnmuted())
+                    return false;
             }
 
             if (HasActiveSubkey(root, isNonPackaged: false)) return true;

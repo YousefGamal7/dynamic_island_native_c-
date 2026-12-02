@@ -11,7 +11,7 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>DynamicIsland</AssemblyName>
     <RootNamespace>DynamicIslandNative</RootNamespace>
-    <Version>1.1.6</Version>
+    <Version>1.1.7</Version>
     <Product>Dynamic Notch</Product>
     <Company>Yousef Gamal</Company>
     <Authors>Yousef Gamal</Authors>

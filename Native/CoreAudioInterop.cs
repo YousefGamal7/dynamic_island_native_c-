@@ -148,6 +148,83 @@ public sealed class CoreAudioInterop : IDisposable
 
     public static bool IsDefaultMicAvailableAndUnmuted() => IsAnyMicAvailableAndUnmuted();
 
+    /// <summary>
+    /// Checks all active, unmuted capture endpoints via CoreAudio IAudioSessionManager2 for any
+    /// currently active recording/voice session (AudioSessionStateActive == 1), excluding Dynamic Notch itself.
+    /// This detects Discord, games, browsers, and secondary/USB/Bluetooth mics reliably on every Windows PC.
+    /// </summary>
+    public static bool HasActiveMicCaptureSession()
+    {
+        IMMDeviceEnumerator? enumerator = null;
+        try
+        {
+            uint selfPid = (uint)Environment.ProcessId;
+            enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            if (enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, out var collection) != 0 || collection == null)
+                return false;
+
+            try
+            {
+                collection.GetCount(out uint count);
+                var iidVol = typeof(IAudioEndpointVolume).GUID;
+                var iidMgr = typeof(IAudioSessionManager2).GUID;
+
+                for (uint i = 0; i < count; i++)
+                {
+                    if (collection.Item(i, out var mic) != 0 || mic == null) continue;
+                    try
+                    {
+                        bool isMuted = false;
+                        if (mic.Activate(ref iidVol, CLSCTX_ALL, IntPtr.Zero, out var volObj) == 0 && volObj is IAudioEndpointVolume vol)
+                        {
+                            try { if (vol.GetMute(out bool m) == 0) isMuted = m; }
+                            finally { Marshal.ReleaseComObject(vol); }
+                        }
+                        if (isMuted) continue;
+
+                        if (mic.Activate(ref iidMgr, CLSCTX_ALL, IntPtr.Zero, out var mgrObj) == 0 && mgrObj is IAudioSessionManager2 mgr)
+                        {
+                            try
+                            {
+                                if (mgr.GetSessionEnumerator(out var sessEnum) == 0 && sessEnum != null)
+                                {
+                                    try
+                                    {
+                                        sessEnum.GetCount(out int sCount);
+                                        for (int s = 0; s < sCount; s++)
+                                        {
+                                            if (sessEnum.GetSession(s, out var ctl) != 0 || ctl == null) continue;
+                                            try
+                                            {
+                                                if (ctl.GetState(out int state) == 0 && state == 1) // AudioSessionStateActive
+                                                {
+                                                    if (ctl is IAudioSessionControl2 ctl2 && ctl2.GetProcessId(out uint pid) == 0 && pid == selfPid)
+                                                        continue;
+                                                    return true;
+                                                }
+                                            }
+                                            finally { Marshal.ReleaseComObject(ctl); }
+                                        }
+                                    }
+                                    finally { Marshal.ReleaseComObject(sessEnum); }
+                                }
+                            }
+                            finally { Marshal.ReleaseComObject(mgr); }
+                        }
+                    }
+                    finally { Marshal.ReleaseComObject(mic); }
+                }
+            }
+            finally { Marshal.ReleaseComObject(collection); }
+        }
+        catch { }
+        finally
+        {
+            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+        }
+        return false;
+    }
+
     public bool SetMuted(bool muted)
     {
         try

@@ -533,15 +533,29 @@ public sealed class SmtcMediaService : IDisposable
 
     public async Task SeekAsync(double positionSeconds)
     {
+        double clamped = _state.DurationSeconds > 0
+            ? Math.Clamp(positionSeconds, 0, _state.DurationSeconds)
+            : Math.Max(0, positionSeconds);
+
         if (_mockMode)
         {
-            _state = _state with { PositionSeconds = positionSeconds };
+            _state = _state with { PositionSeconds = clamped };
             StateChanged?.Invoke(_state);
             return;
         }
         if (_currentSession != null)
         {
-            try { await _currentSession.TryChangePlaybackPositionAsync((long)(positionSeconds * 10_000_000)); } catch { }
+            _state = _state with { PositionSeconds = clamped };
+            try
+            {
+                await _currentSession.TryChangePlaybackPositionAsync((long)(clamped * 10_000_000));
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(250);
+                    await RefreshFromSessionAsync();
+                });
+            }
+            catch { }
         }
     }
 

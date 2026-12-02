@@ -22,4 +22,5 @@ public sealed record SystemTelemetry
     public bool IsArabic { get; init; }
     public bool ShowMiniPillLyrics { get; init; } = true;
     public bool UsePosterOnlyArt { get; init; }
+    public string ApprovalSoundPack { get; init; } = "Windows11";
 }

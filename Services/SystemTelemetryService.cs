@@ -89,6 +89,8 @@ public sealed class SystemTelemetryService : IDisposable
 
     public event Action? StateChanged;
 
+    private int _isRefreshing;
+
     public SystemTelemetryService()
     {
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
@@ -100,17 +102,36 @@ public sealed class SystemTelemetryService : IDisposable
 
     public void Refresh()
     {
-        var next = _interop.QueryTelemetry(Telemetry);
-        if (_manualGameMode)
-            next = next with { IsFullscreenGame = Telemetry.IsFullscreenGame };
+        // Run all Win32/Registry/COM/NVML telemetry queries on a background thread so WPF animations never stutter!
+        if (Interlocked.CompareExchange(ref _isRefreshing, 1, 0) != 0) return;
+        var snapshot = Telemetry;
+        bool manualGame = _manualGameMode;
 
-        if (next != Telemetry)
+        _ = Task.Run(() =>
         {
-            Telemetry = next;
-            if (_timer != null)
-                _timer.Interval = TimeSpan.FromMilliseconds(IsGameModeActive ? 1000 : 1500);
-            StateChanged?.Invoke();
-        }
+            try
+            {
+                var next = _interop.QueryTelemetry(snapshot);
+                if (manualGame)
+                    next = next with { IsFullscreenGame = snapshot.IsFullscreenGame };
+
+                if (next != snapshot)
+                {
+                    Telemetry = next;
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+                    {
+                        if (_timer != null)
+                            _timer.Interval = TimeSpan.FromMilliseconds(IsGameModeActive ? 1000 : 1500);
+                        StateChanged?.Invoke();
+                    });
+                }
+            }
+            catch { }
+            finally
+            {
+                Interlocked.Exchange(ref _isRefreshing, 0);
+            }
+        });
     }
 
     public void ToggleGameMode()
@@ -231,10 +252,23 @@ public sealed class SystemTelemetryService : IDisposable
                 IsArabic = r.TryGetProperty("isArabic", out var ar) && ar.GetBoolean(),
                 ShowMiniPillLyrics = !r.TryGetProperty("showMiniPillLyrics", out var ml) || ml.GetBoolean(),
                 UsePosterOnlyArt = r.TryGetProperty("usePosterOnlyArt", out var po) && po.GetBoolean(),
-                AutoGameOverlay = !r.TryGetProperty("autoGameOverlay", out var ag) || ag.GetBoolean()
+                AutoGameOverlay = !r.TryGetProperty("autoGameOverlay", out var ag) || ag.GetBoolean(),
+                ApprovalSoundPack = r.TryGetProperty("approvalSoundPack", out var sp) && !string.IsNullOrWhiteSpace(sp.GetString())
+                    ? sp.GetString()!
+                    : "Windows11"
             };
+            if (Enum.TryParse<ApprovalSoundPack>(Telemetry.ApprovalSoundPack, true, out var parsedPack))
+                NotchSoundService.ActivePack = parsedPack;
         }
         catch { }
+    }
+
+    public void SetApprovalSoundPack(ApprovalSoundPack pack)
+    {
+        NotchSoundService.ActivePack = pack;
+        Telemetry = Telemetry with { ApprovalSoundPack = pack.ToString() };
+        SaveSettings();
+        StateChanged?.Invoke();
     }
 
     private void SaveSettings()
@@ -249,7 +283,8 @@ public sealed class SystemTelemetryService : IDisposable
                 isArabic = Telemetry.IsArabic,
                 showMiniPillLyrics = Telemetry.ShowMiniPillLyrics,
                 usePosterOnlyArt = Telemetry.UsePosterOnlyArt,
-                autoGameOverlay = Telemetry.AutoGameOverlay
+                autoGameOverlay = Telemetry.AutoGameOverlay,
+                approvalSoundPack = Telemetry.ApprovalSoundPack
             });
             File.WriteAllText(SettingsPath, json);
         }
