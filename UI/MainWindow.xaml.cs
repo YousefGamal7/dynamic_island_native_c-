@@ -1742,19 +1742,17 @@ public partial class MainWindow : Window
         return ratio * MediaSeekSlider.Maximum;
     }
 
-    private void MediaSeekSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private double _seekDownTarget;
+
+    private async void MediaSeekSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         _isSeekingMedia = true;
         MediaSeekSlider.CaptureMouse();
         e.Handled = true;
 
         double target = ComputeSeekSecondsFromMouse(e);
-        _updatingSliders = true;
-        MediaSeekSlider.Value = target;
-        _updatingSliders = false;
-        string formatted = FormatTrackTime(target);
-        MiniElapsedText.Text = formatted;
-        DeckElapsedText.Text = formatted;
+        _seekDownTarget = target;
+        await SeekToSecondsAsync(target);
     }
 
     private void MediaSeekSlider_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
@@ -1775,7 +1773,10 @@ public partial class MainWindow : Window
         _isSeekingMedia = false;
         MediaSeekSlider.ReleaseMouseCapture();
         e.Handled = true;
-        await SeekToSecondsAsync(ComputeSeekSecondsFromMouse(e));
+
+        double target = ComputeSeekSecondsFromMouse(e);
+        if (Math.Abs(target - _seekDownTarget) >= 0.5)
+            await SeekToSecondsAsync(target);
     }
 
     private async void MediaSeekSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
