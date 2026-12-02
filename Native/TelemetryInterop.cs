@@ -262,8 +262,8 @@ public sealed class TelemetryInterop : IDisposable
                 return false;
             }
 
-            // For microphone, also verify there is an active, unmuted default capture endpoint
-            if (capability.Equals("microphone", StringComparison.OrdinalIgnoreCase) && !CoreAudioInterop.IsDefaultMicAvailableAndUnmuted())
+            // For microphone, verify ANY active capture endpoint is available and unmuted (supports secondary/USB/headset mics)
+            if (capability.Equals("microphone", StringComparison.OrdinalIgnoreCase) && !CoreAudioInterop.IsAnyMicAvailableAndUnmuted())
             {
                 return false;
             }

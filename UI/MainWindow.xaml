@@ -43,15 +43,19 @@
             <Grid x:Name="RootContent">
                 <!-- 1. COMPACT PILL: IDLE MODE, TIMER/PRIVACY, & GAME MODE -->
                 <Grid x:Name="CompactView" Visibility="Visible">
-                    <!-- Substate 0: Pure Idle Mode (Status dot + Minimal bar + Clock) -->
+                    <!-- Substate 0: Pure Idle Mode (Centered Breathing Minimal Bar) -->
                     <StackPanel x:Name="IdleStripPanel" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Ellipse Width="5.5" Height="5.5" Fill="#64748B" Margin="0,0,10,0" VerticalAlignment="Center"/>
                         <Border x:Name="IdleCenterBar"
-                                Width="52" Height="3"
-                                CornerRadius="1.5"
-                                Background="#33FFFFFF"
-                                VerticalAlignment="Center"/>
-                        <TextBlock x:Name="IdleClockText" Text="22:34" Foreground="#94A3B8" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                Width="64" Height="3.5"
+                                CornerRadius="1.75"
+                                Background="#A6FFFFFF"
+                                Opacity="0.45"
+                                RenderTransformOrigin="0.5,0.5"
+                                VerticalAlignment="Center">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="IdleBarScale" ScaleX="1" ScaleY="1"/>
+                            </Border.RenderTransform>
+                        </Border>
                     </StackPanel>
 
                     <!-- Substate 2 & 3: Left-pinned Activity Badge (Timer or Privacy Mic/Cam) -->
@@ -124,22 +128,32 @@
                             <Ellipse Width="17" Height="17" Stroke="#38FFFFFF" StrokeThickness="0.8"/>
                             <Ellipse Width="4" Height="4" Fill="#0C0E11" Stroke="#40FFFFFF" StrokeThickness="0.6"/>
                         </Grid>
-                        <!-- Mode B: Poster Only (Rounded Square) -->
-                        <Border x:Name="MiniPosterContainer" Width="32" Height="32" CornerRadius="8" Background="#27272A" ClipToBounds="True" Visibility="Collapsed">
-                            <Image x:Name="MiniPosterArt" Stretch="UniformToFill"/>
+                        <!-- Mode B: Poster Only (Rounded Square with true rounded clip) -->
+                        <Border x:Name="MiniPosterContainer" Width="32" Height="32" CornerRadius="9" Background="#27272A" ClipToBounds="True" Visibility="Collapsed">
+                            <Border.Clip>
+                                <RectangleGeometry Rect="0,0,32,32" RadiusX="9" RadiusY="9"/>
+                            </Border.Clip>
+                            <Grid>
+                                <Image x:Name="MiniPosterArt" Stretch="UniformToFill"/>
+                                <Border CornerRadius="9" BorderBrush="#26FFFFFF" BorderThickness="0.9"/>
+                            </Grid>
                         </Border>
                     </Grid>
-                    <Grid Grid.Column="1" Margin="8,0" VerticalAlignment="Center" ClipToBounds="True">
-                        <!-- Song-colored idle bar (shown when no synced lyrics after 5s) -->
-                        <Border x:Name="MediaIdleBar" Width="40" Height="3" CornerRadius="1.5" Background="{DynamicResource ThemeAccentBrush}" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <!-- Live Synced Lyric Line (rolls in line-by-line!) -->
+                    <Grid Grid.Column="1" Margin="8,0" VerticalAlignment="Center" Height="32" ClipToBounds="True">
+                        <!-- Song-colored idle bar (rolls in when no synced lyrics after 5s) -->
+                        <Border x:Name="MediaIdleBar" Width="40" Height="3" CornerRadius="1.5" Background="{DynamicResource ThemeAccentBrush}" Opacity="0.85" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="MiniIdleBarTranslate" Y="26"/>
+                            </Border.RenderTransform>
+                        </Border>
+                        <!-- Live Synced Lyric Line (rolls up line-by-line!) -->
                         <TextBlock x:Name="MediaLyricText" Text="" Foreground="#F1F5F9" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0">
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="1">
                             <TextBlock.RenderTransform>
-                                <TranslateTransform x:Name="MiniLyricTranslate" Y="0"/>
+                                <TranslateTransform x:Name="MiniLyricTranslate" Y="26"/>
                             </TextBlock.RenderTransform>
                         </TextBlock>
-                        <!-- Track Title & Artist (rolls on skip, fades out after 5s, reappears on hover) -->
+                        <!-- Track Title & Artist (rolls up cleanly on skip/hover) -->
                         <StackPanel x:Name="MediaInfoPanel" VerticalAlignment="Center">
                             <StackPanel.RenderTransform>
                                 <TranslateTransform x:Name="MiniInfoTranslate" Y="0"/>
@@ -291,9 +305,15 @@
                                                 <Ellipse Width="28" Height="28" Stroke="#38FFFFFF" StrokeThickness="0.9"/>
                                                 <Ellipse Width="5" Height="5" Fill="#0C0E11" Stroke="#45FFFFFF" StrokeThickness="0.8"/>
                                             </Grid>
-                                            <!-- Mode B: Poster Only (Rounded Square) -->
-                                            <Border x:Name="DeckPosterContainer" Width="54" Height="54" CornerRadius="11" Background="#27272A" ClipToBounds="True" Visibility="Collapsed">
-                                                <Image x:Name="DeckPosterArt" Stretch="UniformToFill"/>
+                                            <!-- Mode B: Poster Only (Rounded Square with true rounded clip) -->
+                                            <Border x:Name="DeckPosterContainer" Width="54" Height="54" CornerRadius="13" Background="#27272A" ClipToBounds="True" Visibility="Collapsed">
+                                                <Border.Clip>
+                                                    <RectangleGeometry Rect="0,0,54,54" RadiusX="13" RadiusY="13"/>
+                                                </Border.Clip>
+                                                <Grid>
+                                                    <Image x:Name="DeckPosterArt" Stretch="UniformToFill"/>
+                                                    <Border CornerRadius="13" BorderBrush="#26FFFFFF" BorderThickness="1"/>
+                                                </Grid>
                                             </Border>
                                         </Grid>
                                         <StackPanel x:Name="DeckTrackInfoPanel" Grid.Column="1" VerticalAlignment="Center" Margin="6,0,0,0" ClipToBounds="True">
@@ -740,7 +760,7 @@
                                             <DockPanel>
                                                 <StackPanel>
                                                     <TextBlock Text="Software Update" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="UpdateStatusText" Text="v1.1.5 · Up to date" Foreground="#94A3B8" FontSize="10.5" Margin="0,2,0,0"/>
+                                                    <TextBlock x:Name="UpdateStatusText" Text="v1.1.6 · Up to date" Foreground="#94A3B8" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <Button x:Name="UpdateActionBtn" Content="Check" Style="{StaticResource PillButton}" Height="28" Padding="14,0" HorizontalAlignment="Right" Click="UpdateActionBtn_Click"/>
                                             </DockPanel>
@@ -872,7 +892,10 @@
                                         </Border>
                                         <Ellipse Width="2.8" Height="2.8" Fill="#0C0E11"/>
                                     </Grid>
-                                    <Border x:Name="LyricsPosterContainer" Width="20" Height="20" CornerRadius="5" Background="#27272A" ClipToBounds="True" Visibility="Collapsed">
+                                    <Border x:Name="LyricsPosterContainer" Width="20" Height="20" CornerRadius="6" Background="#27272A" ClipToBounds="True" Visibility="Collapsed">
+                                        <Border.Clip>
+                                            <RectangleGeometry Rect="0,0,20,20" RadiusX="6" RadiusY="6"/>
+                                        </Border.Clip>
                                         <Image x:Name="LyricsPosterArt" Stretch="UniformToFill"/>
                                     </Border>
                                 </Grid>

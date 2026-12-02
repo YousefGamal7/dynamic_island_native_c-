@@ -321,6 +321,7 @@ public partial class MainWindow : Window
             };
 
         UpdateVinylSpinAnimation(_mediaService.State.IsPlaying && (nextState == IslandState.MediaCompact || nextState == IslandState.Expanded));
+        UpdateIdleBarBreathing(nextState == IslandState.Compact && IdleStripPanel.Visibility == Visibility.Visible && !showVolume);
 
         double targetRadius = nextState == IslandState.Expanded ? 24 : target.Height / 2.0;
 
@@ -542,10 +543,47 @@ public partial class MainWindow : Window
 
     // --- UI Refresh Handlers ---
 
+    private bool _isIdleBreathing;
+
+    private void UpdateIdleBarBreathing(bool shouldBreathe)
+    {
+        bool allow = shouldBreathe && PerformanceController.Instance.Mode != PerformanceMode.Potato;
+        if (allow == _isIdleBreathing) return;
+        _isIdleBreathing = allow;
+
+        if (allow)
+        {
+            var dur = TimeSpan.FromMilliseconds(1800);
+            var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+
+            var opacityAnim = new DoubleAnimation(0.22, 0.85, dur)
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = ease
+            };
+            var scaleAnim = new DoubleAnimation(0.84, 1.14, dur)
+            {
+                AutoReverse = true,
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = ease
+            };
+
+            IdleCenterBar.BeginAnimation(OpacityProperty, opacityAnim);
+            IdleBarScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
+        }
+        else
+        {
+            IdleCenterBar.BeginAnimation(OpacityProperty, null);
+            IdleBarScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            IdleCenterBar.Opacity = 0.45;
+            IdleBarScale.ScaleX = 1.0;
+        }
+    }
+
     private void UpdateCompactPillText()
     {
         var t = _telemetryService.Telemetry;
-        IdleClockText.Text = DateTime.Now.ToString("HH:mm");
 
         if (_telemetryService.IsGameModeActive)
         {
@@ -595,25 +633,59 @@ public partial class MainWindow : Window
         }
         else
         {
-            // Substate 0: Pure Idle Mode — Status dot + Minimal bar + Clock
+            // Substate 0: Pure Idle Mode — Centered Breathing Minimal Bar
             CompactGameStrip.Visibility = Visibility.Collapsed;
             CompactLeftBadge.Visibility = Visibility.Collapsed;
             IdleStripPanel.Visibility = Visibility.Visible;
-            IdleCenterBar.Width = 52;
-            IdleCenterBar.Background = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+            IdleCenterBar.Width = 64;
         }
+
+        UpdateIdleBarBreathing(_currentState == IslandState.Compact && IdleStripPanel.Visibility == Visibility.Visible && !_isVolumeHudActive);
+    }
+
+    private void RollMiniPillTo(bool showInfo, bool showLyric, bool showIdleBar, bool animate = true)
+    {
+        bool useAnim = animate && PerformanceController.Instance.Mode != PerformanceMode.Potato;
+        var dur = TimeSpan.FromMilliseconds(260);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        void ApplyRoll(TranslateTransform tr, UIElement el, bool visible, double targetOpacity = 1.0)
+        {
+            el.BeginAnimation(OpacityProperty, null);
+            el.Opacity = targetOpacity;
+            if (!useAnim)
+            {
+                tr.BeginAnimation(TranslateTransform.YProperty, null);
+                tr.Y = visible ? 0 : 26;
+                return;
+            }
+
+            if (visible)
+            {
+                double fromY = Math.Abs(tr.Y) < 1.0 ? 22 : (tr.Y < 0 ? 22 : tr.Y);
+                tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, 0, dur) { EasingFunction = ease });
+            }
+            else if (Math.Abs(tr.Y) < 20)
+            {
+                tr.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(tr.Y, -26, dur) { EasingFunction = ease });
+            }
+            else
+            {
+                tr.BeginAnimation(TranslateTransform.YProperty, null);
+                tr.Y = 26;
+            }
+        }
+
+        ApplyRoll(MiniInfoTranslate, MediaInfoPanel, showInfo, 1.0);
+        ApplyRoll(MiniLyricTranslate, MediaLyricText, showLyric, 1.0);
+        ApplyRoll(MiniIdleBarTranslate, MediaIdleBar, showIdleBar, 0.85);
     }
 
     private void ShowMediaPillInfoTemporarily()
     {
         _mediaInfoHideTimer?.Stop();
         _showingMiniInfo = true;
-        MediaInfoPanel.BeginAnimation(OpacityProperty, null);
-        MediaIdleBar.BeginAnimation(OpacityProperty, null);
-        MediaLyricText.BeginAnimation(OpacityProperty, null);
-        MediaInfoPanel.Opacity = 1.0;
-        MediaIdleBar.Opacity = 0.0;
-        MediaLyricText.Opacity = 0.0;
+        RollMiniPillTo(showInfo: true, showLyric: false, showIdleBar: false, animate: true);
 
         if (_isMediaPillHovered) return;
 
@@ -624,20 +696,10 @@ public partial class MainWindow : Window
             if (!_isMediaPillHovered)
             {
                 _showingMiniInfo = false;
-                var dur = TimeSpan.FromMilliseconds(350);
-                MediaInfoPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur));
                 bool hasLyricLine = _telemetryService.Telemetry.ShowMiniPillLyrics &&
                                     _lyricsService.CurrentLyrics?.HasSyncedLyrics == true &&
                                     !string.IsNullOrWhiteSpace(MediaLyricText.Text);
-                if (hasLyricLine)
-                {
-                    MediaLyricText.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, dur));
-                    MediaIdleBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur));
-                }
-                else
-                {
-                    MediaIdleBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.85, dur));
-                }
+                RollMiniPillTo(showInfo: false, showLyric: hasLyricLine, showIdleBar: !hasLyricLine, animate: true);
             }
         };
         _mediaInfoHideTimer.Start();
@@ -648,10 +710,7 @@ public partial class MainWindow : Window
         _isMediaPillHovered = true;
         _showingMiniInfo = true;
         _mediaInfoHideTimer?.Stop();
-        var dur = TimeSpan.FromMilliseconds(200);
-        MediaInfoPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, dur));
-        MediaIdleBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur));
-        MediaLyricText.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur));
+        RollMiniPillTo(showInfo: true, showLyric: false, showIdleBar: false, animate: true);
     }
 
     private void MediaCompactView_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
@@ -661,21 +720,21 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 3D album art flip + smooth vertical roll animation whenever a track is skipped or changed.
+    /// 3D album art flip + crisp vertical roll-up animation whenever a track is skipped or changed.
     /// </summary>
     private void PlayTrackRollAnimation(bool reverse)
     {
         if (PerformanceController.Instance.Mode == PerformanceMode.Potato) return;
 
-        double startY = reverse ? -18.0 : 18.0;
-        var rollDur = TimeSpan.FromMilliseconds(300);
+        double startY = reverse ? -22.0 : 22.0;
+        var rollDur = TimeSpan.FromMilliseconds(280);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
 
-        // Roll Track Title & Artist (Compact Pill + Expanded Deck)
+        // Roll Track Title & Artist (Compact Pill + Expanded Deck — crisp roll, no fade!)
+        MediaInfoPanel.Opacity = 1.0;
+        DeckTrackInfoPanel.Opacity = 1.0;
         MiniInfoTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(startY, 0, rollDur) { EasingFunction = ease });
-        MediaInfoPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, rollDur));
         DeckInfoTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(startY, 0, rollDur) { EasingFunction = ease });
-        DeckTrackInfoPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, rollDur));
 
         // 3D Flip Album Art (ScaleX: 1.0 -> 0.04 -> 1.0)
         var flip = new DoubleAnimationUsingKeyFrames();
@@ -790,14 +849,10 @@ public partial class MainWindow : Window
         string lineText = lyrics.Lines[idx].Text;
         MediaLyricText.Text = lineText;
 
-        // Roll-in animation for the new lyric line in Media Compact Pill (if enabled)
+        // Crisp roll-up animation for the new lyric line in Media Compact Pill (if enabled, no fade!)
         if (_telemetryService.Telemetry.ShowMiniPillLyrics && !_showingMiniInfo && !_isMediaPillHovered && MediaCompactView.Visibility == Visibility.Visible)
         {
-            var dur = TimeSpan.FromMilliseconds(280);
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            MiniLyricTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, dur) { EasingFunction = ease });
-            MediaLyricText.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, dur));
-            MediaIdleBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur));
+            RollMiniPillTo(showInfo: false, showLyric: true, showIdleBar: false, animate: true);
         }
 
         // Animated highlight + smooth centered scroll in Lyrics Deck
@@ -875,9 +930,9 @@ public partial class MainWindow : Window
         if (trackKey != _lastDisplayedTrackKey && media.IsMediaActive)
         {
             _lastDisplayedTrackKey = trackKey;
+            ShowMediaPillInfoTemporarily();
             PlayTrackRollAnimation(_lastSkipWasPrevious);
             _lastSkipWasPrevious = false;
-            ShowMediaPillInfoTemporarily();
             _ = _lyricsService.LoadLyricsForTrackAsync(media.Title, media.Artist, media.Album);
         }
 
@@ -1184,8 +1239,7 @@ public partial class MainWindow : Window
         MiniLyricsDeckSwitch.IsChecked = showMini;
         if (!showMini && !_showingMiniInfo)
         {
-            MediaLyricText.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(200)));
-            MediaIdleBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.85, TimeSpan.FromMilliseconds(200)));
+            RollMiniPillTo(showInfo: false, showLyric: false, showIdleBar: true, animate: true);
         }
 
         // Sync Media Artwork Style (Vinyl Disc vs Poster Only)

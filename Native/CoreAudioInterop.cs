@@ -97,34 +97,56 @@ public sealed class CoreAudioInterop : IDisposable
         return false;
     }
 
-    public static bool IsDefaultMicAvailableAndUnmuted()
+    /// <summary>
+    /// Returns true if ANY active microphone/capture endpoint on the system is available and unmuted.
+    /// (Fixes secondary/USB/Bluetooth/headset mics not reflecting when the default built-in mic is muted or unused.)
+    /// </summary>
+    public static bool IsAnyMicAvailableAndUnmuted()
     {
+        IMMDeviceEnumerator? enumerator = null;
         try
         {
-            const int eCommunications = 2;
-            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
-            int hr = enumerator.GetDefaultAudioEndpoint(eCapture, eCommunications, out var mic);
-            if (hr != 0 || mic == null)
-                hr = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole, out mic);
-            if (hr != 0 || mic == null) return false;
-
-            try
+            enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+            if (enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, out var collection) == 0 && collection != null)
             {
-                var iid = typeof(IAudioEndpointVolume).GUID;
-                if (mic.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var volObj) == 0 && volObj is IAudioEndpointVolume vol)
+                try
                 {
-                    try
+                    collection.GetCount(out uint count);
+                    var iidVol = typeof(IAudioEndpointVolume).GUID;
+                    for (uint i = 0; i < count; i++)
                     {
-                        if (vol.GetMute(out bool muted) == 0 && muted) return false;
+                        if (collection.Item(i, out var mic) == 0 && mic != null)
+                        {
+                            try
+                            {
+                                bool isMuted = false;
+                                if (mic.Activate(ref iidVol, CLSCTX_ALL, IntPtr.Zero, out var volObj) == 0 && volObj is IAudioEndpointVolume vol)
+                                {
+                                    try
+                                    {
+                                        if (vol.GetMute(out bool muted) == 0) isMuted = muted;
+                                    }
+                                    finally { Marshal.ReleaseComObject(vol); }
+                                }
+                                if (!isMuted) return true;
+                            }
+                            finally { Marshal.ReleaseComObject(mic); }
+                        }
                     }
-                    finally { Marshal.ReleaseComObject(vol); }
+                    return false;
                 }
-                return true;
+                finally { Marshal.ReleaseComObject(collection); }
             }
-            finally { Marshal.ReleaseComObject(mic); }
+            return false;
         }
         catch { return false; }
+        finally
+        {
+            if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+        }
     }
+
+    public static bool IsDefaultMicAvailableAndUnmuted() => IsAnyMicAvailableAndUnmuted();
 
     public bool SetMuted(bool muted)
     {
@@ -135,12 +157,39 @@ public sealed class CoreAudioInterop : IDisposable
         catch { return false; }
     }
 
+    private IMMDevice? GetCurrentCaptureDevice()
+    {
+        if (_enumerator == null) return null;
+        const int eCommunications = 2;
+        if (_enumerator.GetDefaultAudioEndpoint(eCapture, eConsole, out var dev) == 0 && dev != null)
+            return dev;
+        if (_enumerator.GetDefaultAudioEndpoint(eCapture, eCommunications, out dev) == 0 && dev != null)
+            return dev;
+        return null;
+    }
+
     public double GetMicVolume()
     {
         try
         {
-            if (_captureEndpoint != null && _captureEndpoint.GetMasterVolumeLevelScalar(out float vol) == 0)
-                return Math.Clamp(vol, 0.0, 1.0);
+            var dev = GetCurrentCaptureDevice();
+            if (dev != null)
+            {
+                try
+                {
+                    var iid = typeof(IAudioEndpointVolume).GUID;
+                    if (dev.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var obj) == 0 && obj is IAudioEndpointVolume vol)
+                    {
+                        try
+                        {
+                            if (vol.GetMasterVolumeLevelScalar(out float level) == 0)
+                                return Math.Clamp(level, 0.0, 1.0);
+                        }
+                        finally { Marshal.ReleaseComObject(vol); }
+                    }
+                }
+                finally { Marshal.ReleaseComObject(dev); }
+            }
         }
         catch { }
         return 0.72;
@@ -151,17 +200,46 @@ public sealed class CoreAudioInterop : IDisposable
         try
         {
             var clamped = (float)Math.Clamp(volume, 0.0, 1.0);
-            return _captureEndpoint != null && _captureEndpoint.SetMasterVolumeLevelScalar(clamped, IntPtr.Zero) == 0;
+            var dev = GetCurrentCaptureDevice();
+            if (dev != null)
+            {
+                try
+                {
+                    var iid = typeof(IAudioEndpointVolume).GUID;
+                    if (dev.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var obj) == 0 && obj is IAudioEndpointVolume vol)
+                    {
+                        try { return vol.SetMasterVolumeLevelScalar(clamped, IntPtr.Zero) == 0; }
+                        finally { Marshal.ReleaseComObject(vol); }
+                    }
+                }
+                finally { Marshal.ReleaseComObject(dev); }
+            }
         }
-        catch { return false; }
+        catch { }
+        return false;
     }
 
     public bool IsMicMuted()
     {
         try
         {
-            if (_captureEndpoint != null && _captureEndpoint.GetMute(out bool muted) == 0)
-                return muted;
+            var dev = GetCurrentCaptureDevice();
+            if (dev != null)
+            {
+                try
+                {
+                    var iid = typeof(IAudioEndpointVolume).GUID;
+                    if (dev.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var obj) == 0 && obj is IAudioEndpointVolume vol)
+                    {
+                        try
+                        {
+                            if (vol.GetMute(out bool muted) == 0) return muted;
+                        }
+                        finally { Marshal.ReleaseComObject(vol); }
+                    }
+                }
+                finally { Marshal.ReleaseComObject(dev); }
+            }
         }
         catch { }
         return false;
@@ -171,17 +249,74 @@ public sealed class CoreAudioInterop : IDisposable
     {
         try
         {
-            return _captureEndpoint != null && _captureEndpoint.SetMute(muted, IntPtr.Zero) == 0;
+            var dev = GetCurrentCaptureDevice();
+            if (dev != null)
+            {
+                try
+                {
+                    var iid = typeof(IAudioEndpointVolume).GUID;
+                    if (dev.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out var obj) == 0 && obj is IAudioEndpointVolume vol)
+                    {
+                        try { return vol.SetMute(muted, IntPtr.Zero) == 0; }
+                        finally { Marshal.ReleaseComObject(vol); }
+                    }
+                }
+                finally { Marshal.ReleaseComObject(dev); }
+            }
         }
-        catch { return false; }
+        catch { }
+        return false;
     }
 
+    /// <summary>
+    /// Returns the highest live peak level across all active, unmuted microphone devices
+    /// so speaking into any connected mic (headset, USB, Bluetooth, built-in) reflects immediately.
+    /// </summary>
     public double GetMicPeakLevel()
     {
         try
         {
-            if (_micMeter != null && _micMeter.GetPeakValue(out float peak) == 0)
-                return Math.Clamp(peak, 0.0, 1.0);
+            if (_enumerator != null && _enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE, out var collection) == 0 && collection != null)
+            {
+                try
+                {
+                    collection.GetCount(out uint count);
+                    var iidMeter = typeof(IAudioMeterInformation).GUID;
+                    var iidVol = typeof(IAudioEndpointVolume).GUID;
+                    double maxPeak = 0.0;
+
+                    for (uint i = 0; i < count; i++)
+                    {
+                        if (collection.Item(i, out var dev) == 0 && dev != null)
+                        {
+                            try
+                            {
+                                bool muted = false;
+                                if (dev.Activate(ref iidVol, CLSCTX_ALL, IntPtr.Zero, out var vObj) == 0 && vObj is IAudioEndpointVolume vol)
+                                {
+                                    try { if (vol.GetMute(out bool m) == 0) muted = m; }
+                                    finally { Marshal.ReleaseComObject(vol); }
+                                }
+                                if (muted) continue;
+
+                                if (dev.Activate(ref iidMeter, CLSCTX_ALL, IntPtr.Zero, out var mObj) == 0 && mObj is IAudioMeterInformation meter)
+                                {
+                                    try
+                                    {
+                                        if (meter.GetPeakValue(out float peak) == 0 && peak > maxPeak)
+                                            maxPeak = peak;
+                                    }
+                                    finally { Marshal.ReleaseComObject(meter); }
+                                }
+                            }
+                            finally { Marshal.ReleaseComObject(dev); }
+                        }
+                    }
+
+                    return Math.Clamp(maxPeak, 0.0, 1.0);
+                }
+                finally { Marshal.ReleaseComObject(collection); }
+            }
         }
         catch { }
         return 0.0;

@@ -17,7 +17,7 @@ public static class IslandConstants
     public const double FixedWindowHeight = 390;
 
     // Island capsule dimensions matching the Matte Obsidian HUD Suite
-    public static readonly Size CompactSize = new(184, 34);
+    public static readonly Size CompactSize = new(156, 32);
     public static readonly Size CompactGameSize = new(276, 44);
     public static readonly Size MediaCompactSize = new(288, 46);
     public static readonly Size VolumeHudSize = new(270, 38);
