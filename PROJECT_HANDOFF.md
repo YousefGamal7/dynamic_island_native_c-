@@ -8,7 +8,7 @@ Use this document to bootstrap a new Antigravity chat with full context of every
 - **Local Workspace**: `C:\Users\youse\StudioProjects\dynamic_island_native`
 - **GitHub Repository (Public)**: `https://github.com/YousefGamal7/dynamic_island_native_c-`
 - **Live Website (Vercel)**: `https://dynamic-island-theme-studio.vercel.app/`
-- **Current Version**: `1.1.8`
+- **Current Version**: `1.1.9`
 - **Tech Stack**: Zero-dependency **C# (.NET 8) + WPF** (`net8.0-windows10.0.22621.0`, `PublishSingleFile=true`, `SelfContained=false`).
 - **Footprint**: ~9.6 MB RAM idle, ~0.5% CPU, standard user mode (no UAC Admin required).
 - **Exit Hotkey**: `Ctrl + Shift + Q` (or System Tray / Settings → Exit app).

@@ -548,10 +548,19 @@ public sealed class SmtcMediaService : IDisposable
             _state = _state with { PositionSeconds = clamped };
             try
             {
-                await _currentSession.TryChangePlaybackPositionAsync((long)(clamped * 10_000_000));
+                long startTicks = 0;
+                try
+                {
+                    var tl = _currentSession.GetTimelineProperties();
+                    if (tl != null) startTicks = tl.StartTime.Ticks;
+                }
+                catch { }
+
+                long targetTicks = startTicks + (long)(clamped * 10_000_000);
+                await _currentSession.TryChangePlaybackPositionAsync(targetTicks);
                 _ = Task.Run(async () =>
                 {
-                    await Task.Delay(250);
+                    await Task.Delay(350);
                     await RefreshFromSessionAsync();
                 });
             }

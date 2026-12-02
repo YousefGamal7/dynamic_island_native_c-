@@ -548,7 +548,7 @@ public partial class MainWindow : Window
         MiniElapsedText.Text = formatted;
         DeckElapsedText.Text = formatted;
 
-        if (!_isSeekingMedia && !MediaSeekSlider.IsMouseCaptureWithin)
+        if (!_isSeekingMedia && !MediaSeekSlider.IsMouseCaptureWithin && DateTime.UtcNow >= _seekGuardUntil)
         {
             _updatingSliders = true;
             MediaSeekSlider.Value = Math.Clamp(pos, 0, MediaSeekSlider.Maximum);
@@ -967,13 +967,22 @@ public partial class MainWindow : Window
         PlayPauseIconPath.Data = (Geometry)FindResource(media.IsPlaying ? "IconPause" : "IconPlay");
         MockMediaBtn.Content = _mediaService.IsMockMode ? "Real" : "Mock";
 
-        _updatingSliders = true;
-        MediaSeekSlider.Maximum = Math.Max(1, media.DurationSeconds);
-        MediaSeekSlider.Value = Math.Clamp(media.PositionSeconds, 0, MediaSeekSlider.Maximum);
-        _updatingSliders = false;
+        if (!_isSeekingMedia && DateTime.UtcNow >= _seekGuardUntil)
+        {
+            _updatingSliders = true;
+            MediaSeekSlider.Maximum = Math.Max(1, media.DurationSeconds);
+            MediaSeekSlider.Value = Math.Clamp(media.PositionSeconds, 0, MediaSeekSlider.Maximum);
+            _updatingSliders = false;
 
-        _basePosSeconds = media.PositionSeconds;
-        _basePosTimestamp = DateTime.UtcNow;
+            _basePosSeconds = media.PositionSeconds;
+            _basePosTimestamp = DateTime.UtcNow;
+        }
+        else
+        {
+            _updatingSliders = true;
+            MediaSeekSlider.Maximum = Math.Max(1, media.DurationSeconds);
+            _updatingSliders = false;
+        }
         DeckTotalText.Text = FormatTrackTime(media.DurationSeconds);
         UpdateElapsedTimeLabels();
 
@@ -1723,6 +1732,7 @@ public partial class MainWindow : Window
         await _mediaService.PreviousAsync();
     }
     private bool _isSeekingMedia;
+    private DateTime _seekGuardUntil = DateTime.MinValue;
 
     private async Task SeekToSecondsAsync(double targetSeconds)
     {
@@ -1730,6 +1740,7 @@ public partial class MainWindow : Window
             ? Math.Clamp(targetSeconds, 0, MediaSeekSlider.Maximum)
             : Math.Max(0, targetSeconds);
 
+        _seekGuardUntil = DateTime.UtcNow.AddMilliseconds(900);
         _basePosSeconds = clamped;
         _basePosTimestamp = DateTime.UtcNow;
         _lastLyricLineIndex = -1;
