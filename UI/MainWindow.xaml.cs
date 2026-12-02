@@ -171,6 +171,7 @@ public partial class MainWindow : Window
         // Sync Antigravity Agent Bridge switch
         RefreshAntigravityHookUi();
         RefreshUpdateUi();
+        EnableLiveFpsRow.Visibility = _telemetryService.IsEtwFpsActive ? Visibility.Collapsed : Visibility.Visible;
 
         UpdateCompactPillText();
 
@@ -1485,6 +1486,26 @@ public partial class MainWindow : Window
     }
 
     private void GameModeBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.ToggleGameMode();
+
+    private void EnableLiveFpsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _isDialogOpen = true;
+        try
+        {
+            if (SystemTelemetryService.TryEnableEtwFpsForCurrentUser())
+            {
+                EnableLiveFpsText.Text = "Enabled! Sign out & back in once to activate Live FPS.";
+                EnableLiveFpsText.Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81));
+                EnableLiveFpsBtn.IsEnabled = false;
+                EnableLiveFpsBtn.Content = "Enabled";
+            }
+            else
+            {
+                EnableLiveFpsText.Text = "Permission cancelled — showing real GPU temp instead.";
+            }
+        }
+        finally { _isDialogOpen = false; }
+    }
 
     private void CyclePerfModeBtn_Click(object sender, RoutedEventArgs e)
     {

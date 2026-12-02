@@ -31,6 +31,14 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Silent GUI-mode helper for one-time Live FPS permission (zero terminal window!)
+        if (e.Args.Any(a => string.Equals(a, "--enable-fps", StringComparison.OrdinalIgnoreCase)))
+        {
+            int code = SystemTelemetryService.AddCurrentUserToPerfLogUsersNative();
+            Shutdown(code);
+            return;
+        }
+
         DispatcherUnhandledException += (_, args) =>
         {
             LogCrash(args.Exception);

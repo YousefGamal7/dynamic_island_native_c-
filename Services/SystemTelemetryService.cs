@@ -16,6 +16,64 @@ public sealed class SystemTelemetryService : IDisposable
     public SystemTelemetry Telemetry { get; private set; } = new();
     public bool IsArabic => Telemetry.IsArabic;
     public bool IsGameModeActive => Telemetry.IsFullscreenGame;
+    public bool IsEtwFpsActive => _interop.IsEtwFpsActive;
+
+    public static bool TryEnableEtwFpsForCurrentUser()
+    {
+        try
+        {
+            // Relaunch DynamicIsland.exe itself (a GUI WinExe — ZERO terminal window ever flashes!)
+            // with --enable-fps so UAC displays Dynamic Notch's own icon & name instead of cmd/net.exe.
+            string? exePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exePath)) return false;
+
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = exePath,
+                Arguments = "--enable-fps",
+                Verb = "runas",
+                UseShellExecute = true
+            };
+            using var proc = System.Diagnostics.Process.Start(psi);
+            proc?.WaitForExit(10000);
+            return proc != null && proc.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Called internally when DynamicIsland.exe is invoked with --enable-fps.
+    /// Uses native Windows netapi32.dll directly in memory — zero console/terminal process spawned.
+    /// </summary>
+    public static int AddCurrentUserToPerfLogUsersNative()
+    {
+        try
+        {
+            string domainUser = $@"{Environment.UserDomainName}\{Environment.UserName}";
+            var member = new LOCALGROUP_MEMBERS_INFO_3 { lgrmi3_domainandname = domainUser };
+            uint res = NetLocalGroupAddMembers(null, "Performance Log Users", 3, ref member, 1);
+            // 0 = NERR_Success, 1378 = ERROR_MEMBER_IN_ALIAS (already a member)
+            return (res == 0 || res == 1378) ? 0 : (int)res;
+        }
+        catch { return 1; }
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct LOCALGROUP_MEMBERS_INFO_3
+    {
+        public string lgrmi3_domainandname;
+    }
+
+    [System.Runtime.InteropServices.DllImport("netapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern uint NetLocalGroupAddMembers(
+        string? servername,
+        string groupname,
+        uint level,
+        ref LOCALGROUP_MEMBERS_INFO_3 buf,
+        uint totalentries);
 
     public event Action? StateChanged;
 

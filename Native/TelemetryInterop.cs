@@ -15,6 +15,7 @@ public sealed class TelemetryInterop : IDisposable
     // Real-time DXGI Present FPS (PresentMon-style ETW) + direct NVML NVIDIA GPU telemetry
     private readonly DxgiFpsTracker _dxgiFps = new();
     private readonly NvmlInterop _nvml = new();
+    public bool IsEtwFpsActive => _dxgiFps.IsActive;
 
     // Real-time GPU 3D Utilization via Windows PDH (fallback for AMD/Intel GPUs)
     private IntPtr _pdhQuery = IntPtr.Zero;
