@@ -18,6 +18,23 @@ public static class AntigravityHookInstaller
     private static string ConfigDir => Path.Combine(GeminiRoot, "config");
     private static string HooksJsonPath => Path.Combine(ConfigDir, "hooks.json");
     private static string ScriptPath => Path.Combine(ConfigDir, "dynamic_notch_hook.ps1");
+    private static string TurboFlagPath => Path.Combine(ConfigDir, "dynamic_notch_turbo");
+
+    public static bool IsTurboAutoApprove
+    {
+        get => File.Exists(TurboFlagPath);
+    }
+
+    public static void SetTurboAutoApprove(bool enabled)
+    {
+        try
+        {
+            Directory.CreateDirectory(ConfigDir);
+            if (enabled) File.WriteAllText(TurboFlagPath, "1");
+            else if (File.Exists(TurboFlagPath)) File.Delete(TurboFlagPath);
+        }
+        catch { }
+    }
 
     public static bool IsLinked
     {
@@ -130,8 +147,12 @@ public static class AntigravityHookInstaller
     private const string HookScriptSource = """
 $ErrorActionPreference = "SilentlyContinue"
 $ProgressPreference = "SilentlyContinue"
+[Console]::InputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$raw = [Console]::In.ReadToEnd()
+$srIn = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8)
+$raw = $srIn.ReadToEnd()
+$srIn.Close()
 $payload = $null
 try {
     if (-not [string]::IsNullOrWhiteSpace($raw)) {
@@ -185,6 +206,24 @@ switch ($evt) {
         if ($payload.toolCall -and $payload.toolCall.args -and $payload.toolCall.args.CommandLine) {
             $cmdText = Trim-Text ([string]$payload.toolCall.args.CommandLine) 64
         }
+
+        $turboFlag = Join-Path $env:USERPROFILE ".gemini\config\dynamic_notch_turbo"
+        $isTurbo = (Test-Path $turboFlag) `
+            -or ($payload.turbo -eq $true) `
+            -or ($payload.autoRun -eq $true) `
+            -or ($payload.permissionMode -in @("turbo", "auto", "bypassPermissions", "dontAsk")) `
+            -or ($payload.approvalMode -in @("turbo", "auto", "never"))
+
+        if ($isTurbo) {
+            $msg = if ($cmdText) { "Turbo: $cmdText" } else { "Turbo: $toolName" }
+            Post-Notch "/agent/start" @{
+                agent  = "Antigravity"
+                prompt = $msg
+            }
+            Write-Output '{"decision":"allow","reason":"Antigravity Turbo Mode"}'
+            break
+        }
+
         $prompt = if ($cmdText) { "Run: $cmdText" } else { "Approve $toolName?" }
         $result = Post-NotchJson "/agent/approval" @{
             agent   = "Antigravity"

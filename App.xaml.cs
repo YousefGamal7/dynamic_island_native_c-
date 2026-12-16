@@ -26,6 +26,7 @@ public partial class App : Application
     private WhatsAppNotificationService? _whatsAppService;
     private LyricsService? _lyricsService;
     private AutoUpdateService? _updateService;
+    private IslamicContentService? _islamicService;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -72,8 +73,10 @@ public partial class App : Application
             _whatsAppService = new WhatsAppNotificationService();
             _lyricsService = new LyricsService();
             _updateService = new AutoUpdateService();
+            _islamicService = new IslamicContentService();
 
             _whatsAppService.NotificationReceived += evt => _ipcServer.Dispatch(evt);
+            _islamicService.ReminderTriggered += evt => _ipcServer.Dispatch(evt);
             _ipcServer.Start();
 
             _mainWindow = new MainWindow(
@@ -86,13 +89,15 @@ public partial class App : Application
                 _ipcServer,
                 _whatsAppService,
                 _lyricsService,
-                _updateService);
+                _updateService,
+                _islamicService);
 
             _mainWindow.Show();
             SetupTrayIcon();
 
             await _mediaService.StartAsync();
             await _whatsAppService.StartAsync();
+            _ = _islamicService.InitializeAsync();
 
             // Silent background update check 5s after startup, then every 3 hours
             _ = Task.Run(async () =>
@@ -172,6 +177,7 @@ public partial class App : Application
         _timerService?.Dispose();
         _ipcServer?.Dispose();
         _whatsAppService?.Dispose();
+        _islamicService?.Dispose();
         _singleInstanceMutex?.ReleaseMutex();
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);

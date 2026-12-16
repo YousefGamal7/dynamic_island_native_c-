@@ -31,6 +31,14 @@ public partial class MainWindow : Window
     private readonly WhatsAppNotificationService _whatsAppService;
     private readonly LyricsService _lyricsService;
     private readonly AutoUpdateService _updateService;
+    private readonly IslamicContentService _islamicService;
+
+    private string _activeZekrCategory = "All";
+    private IReadOnlyList<ZekrItem> _filteredAzkar = Array.Empty<ZekrItem>();
+    private int _activeZekrIndex;
+    private int _currentZekrCount;
+    private bool _pausedMediaForIslamicAlert;
+    private System.Windows.Media.MediaPlayer? _adhanPlayer;
 
     private IntPtr _hwnd;
     private IslandState _currentState = IslandState.Compact;
@@ -74,7 +82,8 @@ public partial class MainWindow : Window
         IpcNotificationServer ipcServer,
         WhatsAppNotificationService whatsAppService,
         LyricsService lyricsService,
-        AutoUpdateService updateService)
+        AutoUpdateService updateService,
+        IslamicContentService islamicService)
     {
         _mediaService = mediaService;
         _audioService = audioService;
@@ -86,6 +95,7 @@ public partial class MainWindow : Window
         _whatsAppService = whatsAppService;
         _lyricsService = lyricsService;
         _updateService = updateService;
+        _islamicService = islamicService;
 
         _updatingSliders = true;
         InitializeComponent();
@@ -109,6 +119,10 @@ public partial class MainWindow : Window
         _lyricsService.LyricsLoaded += lyrics => Dispatcher.BeginInvoke(() => OnLyricsLoaded(lyrics));
         _updateService.StateChanged += () => Dispatcher.BeginInvoke(RefreshUpdateUi);
         _updateService.UpdateAvailable += info => Dispatcher.BeginInvoke(() => OnUpdateAvailable(info));
+        _islamicService.AyahUpdated += _ => Dispatcher.BeginInvoke(RefreshAzkarUi);
+        _islamicService.AzkarUpdated += () => Dispatcher.BeginInvoke(() => LoadAzkarCategory(_activeZekrCategory));
+        _islamicService.PrayerTimesUpdated += () => Dispatcher.BeginInvoke(RefreshAzkarUi);
+        _islamicService.SettingsChanged += () => Dispatcher.BeginInvoke(RefreshAzkarSettingsUi);
         ThemePackageService.Instance.ThemeChanged += () => Dispatcher.BeginInvoke(ApplyActiveTheme);
         PerformanceController.Instance.ModeChanged += () => Dispatcher.BeginInvoke(ApplyPerformanceMode);
 
@@ -172,6 +186,9 @@ public partial class MainWindow : Window
         RefreshAntigravityHookUi();
         RefreshSoundPackUi();
         RefreshUpdateUi();
+        LoadAzkarCategory("All");
+        RefreshAzkarUi();
+        RefreshAzkarSettingsUi();
         EnableLiveFpsRow.Visibility = _telemetryService.IsEtwFpsActive ? Visibility.Collapsed : Visibility.Visible;
 
         UpdateCompactPillText();
@@ -329,7 +346,7 @@ public partial class MainWindow : Window
                     ? IslandConstants.CompactGameSize
                     : new Size(IslandConstants.CompactSize.Width, Math.Min(36, theme.IdleHeight)),
                 IslandState.MediaCompact => new Size(IslandConstants.MediaCompactSize.Width, Math.Max(46, theme.IdleHeight)),
-                IslandState.Alert => IslandConstants.AlertSize,
+                IslandState.Alert => GetAlertTargetSize(),
                 IslandState.Expanded => new Size(_responsiveExpandedWidth, Math.Min(theme.ExpandedHeight, _responsiveExpandedHeight)),
                 _ => IslandConstants.CompactSize
             };
@@ -1055,6 +1072,9 @@ public partial class MainWindow : Window
         // Never let a background toast overwrite an active approval prompt waiting for user Accept/Reject
         if (!incomingIsApproval && _currentState == IslandState.Alert && _activeAlert?.IsApprovalRequired == true)
             return;
+        // Silence periodic Islamic reminders during Game Mode (always allow Adhan)
+        if (evt.Type == IslandEventType.Islamic && evt.Source != "ADHAN" && _telemetryService.IsGameModeActive)
+            return;
 
         _alertDismissTimer?.Stop();
         if (_currentState != IslandState.Alert) _stateBeforeAlert = _currentState;
@@ -1065,6 +1085,7 @@ public partial class MainWindow : Window
             : evt.Type switch
             {
                 IslandEventType.WhatsApp => Color.FromRgb(0x25, 0xD3, 0x66),
+                IslandEventType.Islamic => Color.FromRgb(0x10, 0xB9, 0x81),
                 IslandEventType.Success => Color.FromRgb(0x10, 0xB9, 0x81),
                 IslandEventType.Warning => Color.FromRgb(0xF5, 0x9E, 0x0B),
                 IslandEventType.Error => Color.FromRgb(0xEF, 0x44, 0x44),
@@ -1077,6 +1098,7 @@ public partial class MainWindow : Window
             : evt.Type switch
             {
                 IslandEventType.WhatsApp => "IconWhatsApp",
+                IslandEventType.Islamic => "IconCrescent",
                 IslandEventType.Success => "IconCheck",
                 IslandEventType.Warning => "IconAlert",
                 IslandEventType.Error => "IconClose",
@@ -1091,8 +1113,21 @@ public partial class MainWindow : Window
         AlertSourceText.Text = evt.Source.ToUpperInvariant();
         AlertSourceText.Foreground = brush;
         AlertBadge.Background = new SolidColorBrush(Color.FromArgb(50, accent.R, accent.G, accent.B));
+        bool rtl = evt.Type == IslandEventType.Islamic || ContainsArabic(evt.Message) || ContainsArabic(evt.Title);
+        AlertTitleText.FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        AlertMessageText.FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         AlertTitleText.Text = evt.Title;
         AlertMessageText.Text = evt.Message;
+        AlertMessageScroll.ScrollToTop();
+
+        if (evt.Type == IslandEventType.Islamic && _mediaService.State.IsPlaying && !_pausedMediaForIslamicAlert)
+        {
+            _pausedMediaForIslamicAlert = true;
+            _ = _mediaService.TogglePlayPauseAsync();
+        }
+
+        if (evt.Source == "ADHAN")
+            _ = StartAdhanAudioAsync(evt.Id == "adhan_fajr");
 
         bool isApproval = evt.IsApprovalRequired || evt.Type == IslandEventType.AgentApproval;
         AlertApproveBtn.Visibility = isApproval ? Visibility.Visible : Visibility.Collapsed;
@@ -1105,16 +1140,71 @@ public partial class MainWindow : Window
 
         if (!isApproval)
         {
-            _alertDismissTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(IslandConstants.AlertAutoDismissMs) };
+            int dismissMs = evt.Source == "ADHAN"
+                ? 180000
+                : evt.Type == IslandEventType.Islamic ? 20000 : IslandConstants.AlertAutoDismissMs;
+            _alertDismissTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(dismissMs) };
             _alertDismissTimer.Tick += (_, _) => DismissAlert();
             _alertDismissTimer.Start();
         }
+    }
+
+    private Size GetAlertTargetSize()
+    {
+        if (_activeAlert?.Type != IslandEventType.Islamic)
+            return IslandConstants.AlertSize;
+
+        int len = _activeAlert.Message?.Length ?? 0;
+        int estLines = Math.Max(1, (int)Math.Ceiling(len / 46.0));
+        double height = Math.Clamp(60 + estLines * 22, 84, 178);
+        return new Size(460, height);
+    }
+
+    private async Task StartAdhanAudioAsync(bool isFajr)
+    {
+        StopAdhanAudio();
+        string? path = await _islamicService.GetOrDownloadAdhanAudioPathAsync(isFajr);
+        if (string.IsNullOrWhiteSpace(path) || _activeAlert?.Source != "ADHAN") return;
+
+        await Dispatcher.InvokeAsync(() =>
+        {
+            try
+            {
+                _adhanPlayer = new System.Windows.Media.MediaPlayer();
+                _adhanPlayer.MediaEnded += (_, _) => Dispatcher.BeginInvoke(DismissAlert);
+                _adhanPlayer.Open(new Uri(path, UriKind.Absolute));
+                _adhanPlayer.Volume = 0.25;
+                _adhanPlayer.Play();
+            }
+            catch { StopAdhanAudio(); }
+        });
+    }
+
+    private void StopAdhanAudio()
+    {
+        try
+        {
+            if (_adhanPlayer != null)
+            {
+                _adhanPlayer.Stop();
+                _adhanPlayer.Close();
+                _adhanPlayer = null;
+            }
+        }
+        catch { }
     }
 
     private void DismissAlert()
     {
         _alertDismissTimer?.Stop();
         _activeAlert = null;
+        StopAdhanAudio();
+        if (_pausedMediaForIslamicAlert)
+        {
+            _pausedMediaForIslamicAlert = false;
+            if (!_mediaService.State.IsPlaying)
+                _ = _mediaService.TogglePlayPauseAsync();
+        }
         TransitionToState(_stateBeforeAlert == IslandState.Expanded ? IslandState.Expanded : DetermineCollapsedState());
     }
 
@@ -1143,6 +1233,14 @@ public partial class MainWindow : Window
         EnableLiveFpsBtn.Content = LocalizationService.Get("enableLiveFps", ar);
         SubtabTimerBtn.Content = LocalizationService.Get("timer", ar);
         SubtabSwBtn.Content = LocalizationService.Get("stopwatch", ar);
+        StripAzkarLabel.Text = ar ? "الأذكار" : "Azkar";
+        AzkarDeckTitle.Text = ar ? "الأذكار والقرآن" : "Azkar & Quran";
+        NextAyahBtnLabel.Text = ar ? "آية جديدة" : "New Ayah";
+        AzkarTestNowBtn.Content = ar ? "تجربة" : "Test Pill";
+        AdhanTestNowBtn.Content = ar ? "تجربة الأذان" : "Test Adhan";
+        FajrTestNowBtn.Content = ar ? "أذان الفجر" : "Test Fajr";
+        RefreshAzkarUi();
+        RefreshAzkarSettingsUi();
 
         // Translate Settings sidebar navigation labels
         SetNavBtnLabel(NavPerfBtn, LocalizationService.Get("navPerf", ar));
@@ -1334,6 +1432,20 @@ public partial class MainWindow : Window
 
     private void RefreshWifiUi()
     {
+        if (!_wifiService.HasWifiAdapter)
+        {
+            StripWifiText.Text = _telemetryService.IsArabic ? "لا يوجد Wi-Fi" : "No Wi-Fi";
+            StripWifiIcon.Fill = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B));
+            StripWifiBtn.IsEnabled = false;
+            StripWifiBtn.Opacity = 0.45;
+            if (TabWifiDeck.Visibility == Visibility.Visible)
+                ShowDeckTab(0);
+            return;
+        }
+
+        StripWifiBtn.IsEnabled = true;
+        StripWifiBtn.Opacity = 1.0;
+        StripWifiIcon.Fill = new SolidColorBrush(Color.FromRgb(0x34, 0xD3, 0x99));
         StripWifiText.Text = _wifiService.IsConnected ? _wifiService.Ssid : "Wi-Fi Off";
 
         if (TabWifiDeck.Visibility == Visibility.Visible)
@@ -1482,6 +1594,7 @@ public partial class MainWindow : Window
     {
         AgentHeaderText.Text = $"{LocalizationService.Get("aiAgent", _telemetryService.IsArabic)} · {_agentService.AgentName}";
         AgentStatusText.Text = _agentService.StatusText;
+        AgentStatusText.FlowDirection = ContainsArabic(_agentService.StatusText) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         AgentApproveBtn.IsEnabled = _agentService.IsWaitingPermission;
         AgentRejectBtn.IsEnabled = _agentService.IsWaitingPermission;
     }
@@ -1771,6 +1884,7 @@ public partial class MainWindow : Window
         TabTimerDeck.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
         TabSettingsDeck.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
         TabLyricsDeck.Visibility = index == 5 ? Visibility.Visible : Visibility.Collapsed;
+        TabAzkarDeck.Visibility = index == 6 ? Visibility.Visible : Visibility.Collapsed;
 
         if (index == 1)
         {
@@ -1874,7 +1988,11 @@ public partial class MainWindow : Window
     private void CollapseBtn_Click(object sender, RoutedEventArgs e) => CollapseDeck();
     private void BackToHomeBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(0);
     private void OpenSoundTabBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(1);
-    private void OpenWifiTabBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(2);
+    private void OpenWifiTabBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_wifiService.HasWifiAdapter) return;
+        ShowDeckTab(2);
+    }
     private void OpenTimerTabBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(3);
     private void OpenLyricsTabBtn_Click(object sender, RoutedEventArgs e) => ShowDeckTab(5);
     private void OpenBluetoothBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.OpenBluetooth();
@@ -2000,8 +2118,40 @@ public partial class MainWindow : Window
 
     private void TimerPreset_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int mins))
+        if (sender is not Button btn || btn.Tag is not string tag) return;
+        if (tag.StartsWith("+") && tag.EndsWith("s") && int.TryParse(tag[1..^1], out int delta))
+            _timerService.TimerAddSeconds(delta);
+        else if (tag.EndsWith("s") && int.TryParse(tag[..^1], out int secs))
+            _timerService.TimerSetSeconds(secs);
+        else if (int.TryParse(tag, out int mins))
             _timerService.TimerSetPreset(mins);
+    }
+
+    private void TimerSetCustomBtn_Click(object sender, RoutedEventArgs e)
+    {
+        string raw = (TimerCustomInput.Text ?? string.Empty).Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(raw)) return;
+
+        int seconds = 0;
+        if (raw.EndsWith("s") && int.TryParse(raw[..^1].Trim(), out int sVal))
+            seconds = sVal;
+        else if (raw.EndsWith("m") && int.TryParse(raw[..^1].Trim(), out int mVal))
+            seconds = mVal * 60;
+        else if (raw.EndsWith("h") && int.TryParse(raw[..^1].Trim(), out int hVal))
+            seconds = hVal * 3600;
+        else if (raw.Contains(':'))
+        {
+            var parts = raw.Split(':');
+            if (parts.Length == 2 && int.TryParse(parts[0], out int p0) && int.TryParse(parts[1], out int p1))
+                seconds = p0 * 60 + p1;
+            else if (parts.Length == 3 && int.TryParse(parts[0], out int h) && int.TryParse(parts[1], out int m) && int.TryParse(parts[2], out int s))
+                seconds = h * 3600 + m * 60 + s;
+        }
+        else if (int.TryParse(raw, out int plainMins))
+            seconds = plainMins * 60;
+
+        if (seconds > 0)
+            _timerService.TimerSetSeconds(seconds);
     }
     private void TimerStartBtn_Click(object sender, RoutedEventArgs e) => _timerService.TimerPlayPause();
     private void TimerResetBtn_Click(object sender, RoutedEventArgs e) => _timerService.TimerReset();
@@ -2184,10 +2334,21 @@ public partial class MainWindow : Window
         AntigravityHookStatusText.Text = linked
             ? "Connected · Live status & Approve/Reject in Notch"
             : "Disabled · Turn on to link with Antigravity";
+
+        bool turbo = AntigravityHookInstaller.IsTurboAutoApprove;
+        AntigravityTurboSwitch.IsChecked = turbo;
+        AntigravityTurboStatusText.Text = turbo
+            ? "Active · Auto-approves commands without asking"
+            : "Skip Approve/Reject prompts when Turbo is on";
     }
     private void ToggleAntigravityHookBtn_Click(object sender, RoutedEventArgs e)
     {
         AntigravityHookInstaller.SetLinked(AntigravityHookSwitch.IsChecked == true);
+        RefreshAntigravityHookUi();
+    }
+    private void ToggleAntigravityTurboBtn_Click(object sender, RoutedEventArgs e)
+    {
+        AntigravityHookInstaller.SetTurboAutoApprove(AntigravityTurboSwitch.IsChecked == true);
         RefreshAntigravityHookUi();
     }
 
@@ -2305,4 +2466,217 @@ public partial class MainWindow : Window
     }
     private void LanguageToggleBtn_Click(object sender, RoutedEventArgs e) => _telemetryService.ToggleLanguage();
     private void ExitAppBtn_Click(object sender, RoutedEventArgs e) => Application.Current.Shutdown();
+
+    // --- Azkar & Quran Deck + Settings ---
+
+    private void OpenAzkarTabBtn_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshAzkarUi();
+        ShowDeckTab(6);
+    }
+
+    private async void NextAyahBtn_Click(object sender, RoutedEventArgs e)
+    {
+        NextAyahBtn.IsEnabled = false;
+        NextAyahBtnLabel.Text = "...";
+        await _islamicService.FetchRandomAyahAsync();
+        NextAyahBtnLabel.Text = _telemetryService.IsArabic ? "آية جديدة" : "New Ayah";
+        NextAyahBtn.IsEnabled = true;
+    }
+
+    private void ZekrCategoryBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string cat)
+            LoadAzkarCategory(cat);
+    }
+
+    private void LoadAzkarCategory(string category)
+    {
+        _activeZekrCategory = category;
+        _filteredAzkar = _islamicService.GetAzkar(category);
+        if (_filteredAzkar.Count == 0)
+            _filteredAzkar = _islamicService.GetAzkar("All");
+
+        _activeZekrIndex = 0;
+        _currentZekrCount = 0;
+
+        var accent = (Style)FindResource("AccentButton");
+        var pill = (Style)FindResource("PillButton");
+        ZekrCatAllBtn.Style = category == "All" ? accent : pill;
+        ZekrCatMorningBtn.Style = category == "الصباح" ? accent : pill;
+        ZekrCatEveningBtn.Style = category == "المساء" ? accent : pill;
+        ZekrCatTasbeehBtn.Style = category == "تسابيح" ? accent : pill;
+
+        RefreshAzkarUi();
+    }
+
+    private void PrevZekrBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_filteredAzkar.Count == 0) return;
+        _activeZekrIndex = (_activeZekrIndex - 1 + _filteredAzkar.Count) % _filteredAzkar.Count;
+        _currentZekrCount = 0;
+        RefreshAzkarUi();
+    }
+
+    private void NextZekrBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_filteredAzkar.Count == 0) return;
+        _activeZekrIndex = (_activeZekrIndex + 1) % _filteredAzkar.Count;
+        _currentZekrCount = 0;
+        RefreshAzkarUi();
+    }
+
+    private void ZekrCountBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_filteredAzkar.Count == 0) return;
+        var item = _filteredAzkar[_activeZekrIndex];
+        _currentZekrCount++;
+        _islamicService.IncrementTasbeeh();
+
+        if (_currentZekrCount >= item.Count)
+        {
+            _activeZekrIndex = (_activeZekrIndex + 1) % _filteredAzkar.Count;
+            _currentZekrCount = 0;
+        }
+        RefreshAzkarUi();
+    }
+
+    private void RefreshAzkarUi()
+    {
+        var ayah = _islamicService.CurrentAyah;
+        QuranSurahLabel.Text = $"{ayah.SurahArabic} · آية {ayah.NumberInSurah}";
+        QuranAyahText.Text = ayah.ArabicText;
+
+        bool ar = _telemetryService.IsArabic;
+        TasbeehTotalText.Text = ar
+            ? $"{_islamicService.Settings.TasbeehTotal} تسبيحة"
+            : $"{_islamicService.Settings.TasbeehTotal} Tasbeeh";
+
+        if (_filteredAzkar.Count > 0)
+        {
+            var z = _filteredAzkar[_activeZekrIndex];
+            ZekrTextBlock.Text = z.Text;
+            ZekrDescText.Text = string.IsNullOrWhiteSpace(z.Description) ? z.Category : $"{z.Description} ({z.Category})";
+            ZekrIndexText.Text = $"{_activeZekrIndex + 1} / {_filteredAzkar.Count}";
+            ZekrCountBtn.Content = $"{_currentZekrCount} / {z.Count}";
+        }
+
+        RefreshPrayerTimesUi(ar);
+    }
+
+    private void RefreshPrayerTimesUi(bool ar)
+    {
+        PrayerFajrName.Text = ar ? "الفجر" : "Fajr";
+        PrayerDhuhrName.Text = ar ? "الظهر" : "Dhuhr";
+        PrayerAsrName.Text = ar ? "العصر" : "Asr";
+        PrayerMaghribName.Text = ar ? "المغرب" : "Maghrib";
+        PrayerIshaName.Text = ar ? "العشاء" : "Isha";
+
+        var pt = _islamicService.CurrentPrayerTimes;
+        if (pt == null) return;
+
+        PrayerFajrTime.Text = IslamicContentService.Format12Hour(pt.Fajr, ar);
+        PrayerDhuhrTime.Text = IslamicContentService.Format12Hour(pt.Dhuhr, ar);
+        PrayerAsrTime.Text = IslamicContentService.Format12Hour(pt.Asr, ar);
+        PrayerMaghribTime.Text = IslamicContentService.Format12Hour(pt.Maghrib, ar);
+        PrayerIshaTime.Text = IslamicContentService.Format12Hour(pt.Isha, ar);
+
+        string next = _islamicService.GetNextPrayerKey();
+        var activeBg = new SolidColorBrush(Color.FromArgb(31, 0x10, 0xB9, 0x81));
+        var activeBorder = new SolidColorBrush(Color.FromArgb(110, 0x10, 0xB9, 0x81));
+        var normalBg = (System.Windows.Media.Brush)FindResource("ThemeCardBrush");
+        var normalBorder = (System.Windows.Media.Brush)FindResource("ThemeCardBorderBrush");
+        var primaryBrush = (System.Windows.Media.Brush)FindResource("ThemeTextPrimaryBrush");
+
+        void StyleCell(Border b, TextBlock t, bool isNext)
+        {
+            b.Background = isNext ? activeBg : normalBg;
+            b.BorderBrush = isNext ? activeBorder : normalBorder;
+            t.Foreground = isNext ? new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81)) : primaryBrush;
+        }
+
+        StyleCell(PrayerFajrBorder, PrayerFajrTime, next == "Fajr");
+        StyleCell(PrayerDhuhrBorder, PrayerDhuhrTime, next == "Dhuhr");
+        StyleCell(PrayerAsrBorder, PrayerAsrTime, next == "Asr");
+        StyleCell(PrayerMaghribBorder, PrayerMaghribTime, next == "Maghrib");
+        StyleCell(PrayerIshaBorder, PrayerIshaTime, next == "Isha");
+    }
+
+    private void ToggleAzkarReminderBtn_Click(object sender, RoutedEventArgs e)
+    {
+        bool enabled = AzkarReminderSwitch.IsChecked == true;
+        _islamicService.SetAutoPillEnabled(enabled);
+    }
+
+    private void AzkarIntervalBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && int.TryParse(btn.Tag?.ToString(), out int mins))
+            _islamicService.SetIntervalMinutes(mins);
+    }
+
+    private async void AzkarTestNowBtn_Click(object sender, RoutedEventArgs e)
+    {
+        await _islamicService.TriggerReminderNowAsync();
+    }
+
+    private void AdhanTestNowBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _islamicService.TriggerAdhanAlert("Asr", DateTime.Now.ToString("HH:mm"));
+    }
+
+    private void FajrTestNowBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _islamicService.TriggerAdhanAlert("Fajr", DateTime.Now.ToString("HH:mm"));
+    }
+
+    private static bool ContainsArabic(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+        foreach (char c in text)
+        {
+            if (c >= '\u0600' && c <= '\u06FF') return true;
+        }
+        return false;
+    }
+
+    private void ToggleIslamicModeBtn_Click(object sender, RoutedEventArgs e)
+    {
+        bool enabled = IslamicModeSwitch.IsChecked == true;
+        _islamicService.SetIslamicModeEnabled(enabled);
+        if (!enabled && TabAzkarDeck.Visibility == Visibility.Visible)
+            ShowDeckTab(0);
+    }
+
+    private void RefreshAzkarSettingsUi()
+    {
+        var s = _islamicService.Settings;
+        IslamicModeSwitch.IsChecked = s.IslamicModeEnabled;
+        IslamicSubSettingsPanel.Visibility = s.IslamicModeEnabled ? Visibility.Visible : Visibility.Collapsed;
+        StripAzkarBtn.Visibility = s.IslamicModeEnabled ? Visibility.Visible : Visibility.Collapsed;
+        QuickActionsGrid.Columns = s.IslamicModeEnabled ? 7 : 6;
+
+        bool ar = _telemetryService.IsArabic;
+        IslamicModeTitleText.Text = ar ? "الوضع الإسلامي (Islamic Mode)" : "Islamic Mode";
+        IslamicModeStatusText.Text = s.IslamicModeEnabled
+            ? (ar ? "مُفعّل · الأذكار، القرآن، مواقيت الصلاة والأذان" : "Enabled · Azkar, Quran, Prayer Times & Adhan")
+            : (ar ? "مُعطّل" : "Disabled");
+        IslamicModeStatusText.Foreground = new SolidColorBrush(s.IslamicModeEnabled
+            ? Color.FromRgb(0x10, 0xB9, 0x81)
+            : Color.FromRgb(0x94, 0xA3, 0xB8));
+
+        AzkarReminderSwitch.IsChecked = s.AutoPillEnabled;
+        AzkarReminderStatusText.Text = s.AutoPillEnabled
+            ? (ar ? $"كل {s.IntervalMinutes} دقيقة في النوتش" : $"Every {s.IntervalMinutes}m in Notch · Silenced in Game Mode")
+            : (ar ? "متوقف" : "Paused");
+        AzkarReminderStatusText.Foreground = new SolidColorBrush(s.AutoPillEnabled
+            ? Color.FromRgb(0x10, 0xB9, 0x81)
+            : Color.FromRgb(0x94, 0xA3, 0xB8));
+
+        var accent = (Style)FindResource("AccentButton");
+        var pill = (Style)FindResource("PillButton");
+        AzkarInt5Btn.Style = s.IntervalMinutes == 5 ? accent : pill;
+        AzkarInt15Btn.Style = s.IntervalMinutes == 15 ? accent : pill;
+        AzkarInt30Btn.Style = s.IntervalMinutes == 30 ? accent : pill;
+        AzkarInt60Btn.Style = s.IntervalMinutes == 60 ? accent : pill;
+    }
 }

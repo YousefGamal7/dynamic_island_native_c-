@@ -11,7 +11,8 @@ public enum IslandEventType
     AgentTask,
     BuildProgress,
     WhatsApp,
-    AgentApproval
+    AgentApproval,
+    Islamic
 }
 
 public sealed class IslandNotificationEvent

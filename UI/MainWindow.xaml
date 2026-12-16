@@ -215,12 +215,14 @@
                     </Border>
                     <StackPanel Grid.Column="1" Margin="10,0" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
-                            <Border x:Name="AlertBadge" Background="#338B5CF6" CornerRadius="5" Padding="5,1" Margin="0,0,6,0">
+                            <Border x:Name="AlertBadge" Background="#338B5CF6" CornerRadius="5" Padding="5,1" Margin="0,0,6,0" VerticalAlignment="Center">
                                 <TextBlock x:Name="AlertSourceText" Text="ANTIGRAVITY" Foreground="#8B5CF6" FontSize="9" FontWeight="Bold"/>
                             </Border>
-                            <TextBlock x:Name="AlertTitleText" Text="Notification" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="AlertTitleText" Text="Notification" Foreground="#FFFFFF" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                         </StackPanel>
-                        <TextBlock x:Name="AlertMessageText" Text="Event message" Foreground="#9CA3AF" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                        <ScrollViewer x:Name="AlertMessageScroll" MaxHeight="120" VerticalScrollBarVisibility="Auto" Margin="0,3,0,0">
+                            <TextBlock x:Name="AlertMessageText" Text="Event message" Foreground="#E2E8F0" FontSize="11.5" LineHeight="20" TextWrapping="Wrap" Padding="0,1"/>
+                        </ScrollViewer>
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="AlertApproveBtn" Content="Accept" Style="{StaticResource AccentButton}" Height="26" Margin="0,0,4,0" Visibility="Collapsed" Click="AlertApproveBtn_Click"/>
@@ -438,8 +440,8 @@
                             </Grid>
                         </Grid>
 
-                        <!-- Row 4: 6-Tile Floating Quick Actions Row (Volume, Timer, Wi-Fi, Bluetooth, Capture, WhatsApp) -->
-                        <UniformGrid Grid.Row="4" Columns="6" Rows="1">
+                        <!-- Row 4: Floating Quick Actions Row (Volume, Timer, Wi-Fi, Bluetooth, Capture, WhatsApp, Azkar) -->
+                        <UniformGrid x:Name="QuickActionsGrid" Grid.Row="4" Columns="7" Rows="1">
                             <!-- 1. Interactive Volume Tile with Rounded Subtle Fill + Bottom Indicator + Mouse Wheel Scroll -->
                             <Border x:Name="StripVolumeBorder" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="12" Margin="0,0,6,0" Cursor="Hand"
                                     MouseLeftButtonUp="OpenSoundTabBtn_Click" MouseWheel="StripVolumeBorder_MouseWheel" ToolTip="Scroll to adjust volume · Click for Sound &amp; Mixer">
@@ -467,9 +469,9 @@
                             </Button>
 
                             <!-- 3. Wi-Fi Tile -->
-                            <Button Style="{StaticResource PillButton}" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" Padding="4,4" Margin="0,0,6,0" Click="OpenWifiTabBtn_Click">
+                            <Button x:Name="StripWifiBtn" Style="{StaticResource PillButton}" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" Padding="4,4" Margin="0,0,6,0" Click="OpenWifiTabBtn_Click">
                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                    <Path Data="{StaticResource IconWifi}" Fill="#34D399" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                    <Path x:Name="StripWifiIcon" Data="{StaticResource IconWifi}" Fill="#34D399" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
                                     <TextBlock x:Name="StripWifiText" Text="Wi-Fi" Foreground="{DynamicResource ThemeIconBrush}" FontSize="10.5" FontWeight="SemiBold" MaxWidth="82" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
@@ -491,10 +493,18 @@
                             </Button>
 
                             <!-- 6. WhatsApp Tile -->
-                            <Button Style="{StaticResource PillButton}" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" Padding="4,4" Margin="0" Click="TestWhatsAppBtn_Click">
+                            <Button Style="{StaticResource PillButton}" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" Padding="4,4" Margin="0,0,6,0" Click="TestWhatsAppBtn_Click">
                                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                     <Path Data="{StaticResource IconWhatsApp}" Fill="{DynamicResource ThemeIconBrush}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
                                     <TextBlock Text="WhatsApp" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+
+                            <!-- 7. Azkar & Quran Tile -->
+                            <Button x:Name="StripAzkarBtn" Style="{StaticResource PillButton}" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" Padding="4,4" Margin="0" Click="OpenAzkarTabBtn_Click">
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <Path Data="{StaticResource IconCrescent}" Fill="#10B981" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                                    <TextBlock x:Name="StripAzkarLabel" Text="Azkar" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                         </UniformGrid>
@@ -627,18 +637,26 @@
                         </DockPanel>
 
                         <StackPanel x:Name="TimerSubView" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <TextBlock x:Name="TimerBigText" Text="25:00" Foreground="{DynamicResource ThemeAccentBrush}" FontFamily="Consolas" FontSize="44" FontWeight="Bold" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="TimerEndsText" Text="Ends at --:--" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="11.5" HorizontalAlignment="Center" Margin="0,0,0,8"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,10">
-                                <Button Content="+1m" Style="{StaticResource PillButton}" Margin="3,0" Tag="1" Click="TimerPreset_Click"/>
-                                <Button Content="5m" Style="{StaticResource PillButton}" Margin="3,0" Tag="5" Click="TimerPreset_Click"/>
-                                <Button Content="10m" Style="{StaticResource PillButton}" Margin="3,0" Tag="10" Click="TimerPreset_Click"/>
-                                <Button Content="25m" Style="{StaticResource PillButton}" Margin="3,0" Tag="25" Click="TimerPreset_Click"/>
-                                <Button Content="45m" Style="{StaticResource PillButton}" Margin="3,0" Tag="45" Click="TimerPreset_Click"/>
+                            <TextBlock x:Name="TimerBigText" Text="25:00" Foreground="{DynamicResource ThemeAccentBrush}" FontFamily="Consolas" FontSize="40" FontWeight="Bold" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="TimerEndsText" Text="Ends at --:--" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="11" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,7">
+                                <Button Content="30s" Style="{StaticResource PillButton}" Height="25" Padding="9,0" Margin="2,0" Tag="30s" Click="TimerPreset_Click"/>
+                                <Button Content="+30s" Style="{StaticResource PillButton}" Height="25" Padding="9,0" Margin="2,0" Tag="+30s" Click="TimerPreset_Click"/>
+                                <Button Content="+1m" Style="{StaticResource PillButton}" Height="25" Padding="9,0" Margin="2,0" Tag="+60s" Click="TimerPreset_Click"/>
+                                <Button Content="5m" Style="{StaticResource PillButton}" Height="25" Padding="9,0" Margin="2,0" Tag="300s" Click="TimerPreset_Click"/>
+                                <Button Content="10m" Style="{StaticResource PillButton}" Height="25" Padding="9,0" Margin="2,0" Tag="600s" Click="TimerPreset_Click"/>
+                                <Button Content="25m" Style="{StaticResource PillButton}" Height="25" Padding="9,0" Margin="2,0" Tag="1500s" Click="TimerPreset_Click"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,8">
+                                <TextBox x:Name="TimerCustomInput" Width="96" Height="26" Text="90s" VerticalContentAlignment="Center" HorizontalContentAlignment="Center"
+                                         Background="{DynamicResource ThemeSubSurfaceBrush}" Foreground="{DynamicResource ThemeTextPrimaryBrush}"
+                                         BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" FontSize="11" Padding="6,0" Margin="0,0,6,0"
+                                         ToolTip="Examples: 30s, 90s, 15m, 1:30, 90"/>
+                                <Button x:Name="TimerSetCustomBtn" Content="Set" Style="{StaticResource PillButton}" Height="26" Padding="12,0" Click="TimerSetCustomBtn_Click"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                <Button x:Name="TimerStartBtn" Content="Start" Style="{StaticResource AccentButton}" Width="90" Height="30" Margin="0,0,8,0" Click="TimerStartBtn_Click"/>
-                                <Button Content="Reset" Style="{StaticResource PillButton}" Width="80" Height="30" Click="TimerResetBtn_Click"/>
+                                <Button x:Name="TimerStartBtn" Content="Start" Style="{StaticResource AccentButton}" Width="90" Height="28" Margin="0,0,8,0" Click="TimerStartBtn_Click"/>
+                                <Button Content="Reset" Style="{StaticResource PillButton}" Width="80" Height="28" Click="TimerResetBtn_Click"/>
                             </StackPanel>
                         </StackPanel>
 
@@ -788,7 +806,7 @@
                                             <DockPanel>
                                                 <StackPanel>
                                                     <TextBlock Text="Software Update" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="UpdateStatusText" Text="v2.2.0 · Up to date" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
+                                                    <TextBlock x:Name="UpdateStatusText" Text="v2.3.0 · Up to date" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
                                                 </StackPanel>
                                                 <Button x:Name="UpdateActionBtn" Content="Check" Style="{StaticResource PillButton}" Height="28" Padding="14,0" HorizontalAlignment="Right" Click="UpdateActionBtn_Click"/>
                                             </DockPanel>
@@ -902,17 +920,26 @@
 
                                         <!-- Antigravity AI Agent Hook Integration -->
                                         <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
-                                            <DockPanel>
-                                                <StackPanel>
-                                                    <TextBlock Text="Antigravity Agent Bridge" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
-                                                    <TextBlock x:Name="AntigravityHookStatusText" Text="Connected · Live status &amp; Approve/Reject in Notch" Foreground="#10B981" FontSize="10.5" Margin="0,2,0,0"/>
-                                                </StackPanel>
-                                                <CheckBox x:Name="AntigravityHookSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleAntigravityHookBtn_Click"/>
-                                            </DockPanel>
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <StackPanel>
+                                                        <TextBlock Text="Antigravity Agent Bridge" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                                        <TextBlock x:Name="AntigravityHookStatusText" Text="Connected · Live status &amp; Approve/Reject in Notch" Foreground="#10B981" FontSize="10.5" Margin="0,2,0,0"/>
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="AntigravityHookSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleAntigravityHookBtn_Click"/>
+                                                </DockPanel>
+                                                <DockPanel Margin="0,8,0,0">
+                                                    <StackPanel>
+                                                        <TextBlock Text="Antigravity Turbo (Auto-Approve)" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold"/>
+                                                        <TextBlock x:Name="AntigravityTurboStatusText" Text="Skip Approve/Reject prompts when Turbo is on" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10" Margin="0,1,0,0"/>
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="AntigravityTurboSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="False" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleAntigravityTurboBtn_Click"/>
+                                                </DockPanel>
+                                            </StackPanel>
                                         </Border>
 
                                         <!-- Approval Sound Pack Picker with Live Preview -->
-                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10">
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,8">
                                             <StackPanel>
                                                 <DockPanel Margin="0,0,0,8">
                                                     <StackPanel VerticalAlignment="Center">
@@ -933,6 +960,37 @@
                                                     <Button x:Name="SoundPackSciFiBtn" Tag="SciFi" Content="Sci-Fi" Style="{StaticResource PillButton}" Height="26" Padding="10,0" Margin="0,0,5,5" Click="SoundPackBtn_Click"/>
                                                     <Button x:Name="SoundPackMutedBtn" Tag="Muted" Content="Muted" Style="{StaticResource PillButton}" Height="26" Padding="10,0" Margin="0,0,5,5" Click="SoundPackBtn_Click"/>
                                                 </WrapPanel>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Islamic Mode (Azkar, Quran, Prayer Times & Adhan) -->
+                                        <Border Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,10">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <StackPanel>
+                                                        <TextBlock x:Name="IslamicModeTitleText" Text="Islamic Mode" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="12" FontWeight="SemiBold"/>
+                                                        <TextBlock x:Name="IslamicModeStatusText" Text="Azkar, Quran, Prayer Times &amp; Adhan" Foreground="#10B981" FontSize="10.5" Margin="0,2,0,0"/>
+                                                    </StackPanel>
+                                                    <CheckBox x:Name="IslamicModeSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleIslamicModeBtn_Click"/>
+                                                </DockPanel>
+                                                <StackPanel x:Name="IslamicSubSettingsPanel" Margin="0,8,0,0">
+                                                    <DockPanel Margin="0,0,0,8">
+                                                        <StackPanel>
+                                                            <TextBlock Text="Azkar &amp; Quran Pill" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold"/>
+                                                            <TextBlock x:Name="AzkarReminderStatusText" Text="Periodic Ayah &amp; Zekr in Notch" Foreground="#10B981" FontSize="10" Margin="0,1,0,0"/>
+                                                        </StackPanel>
+                                                        <CheckBox x:Name="AzkarReminderSwitch" Style="{StaticResource ToggleSwitchStyle}" IsChecked="True" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleAzkarReminderBtn_Click"/>
+                                                    </DockPanel>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Button x:Name="AzkarInt5Btn" Tag="5" Content="5m" Style="{StaticResource PillButton}" Height="24" Padding="10,0" Margin="0,0,6,0" Click="AzkarIntervalBtn_Click"/>
+                                                        <Button x:Name="AzkarInt15Btn" Tag="15" Content="15m" Style="{StaticResource PillButton}" Height="24" Padding="10,0" Margin="0,0,6,0" Click="AzkarIntervalBtn_Click"/>
+                                                        <Button x:Name="AzkarInt30Btn" Tag="30" Content="30m" Style="{StaticResource AccentButton}" Height="24" Padding="10,0" Margin="0,0,6,0" Click="AzkarIntervalBtn_Click"/>
+                                                        <Button x:Name="AzkarInt60Btn" Tag="60" Content="60m" Style="{StaticResource PillButton}" Height="24" Padding="10,0" Margin="0,0,8,0" Click="AzkarIntervalBtn_Click"/>
+                                                        <Button x:Name="AzkarTestNowBtn" Content="Test Pill" Style="{StaticResource PillButton}" Height="24" Padding="10,0" Margin="0,0,6,0" Click="AzkarTestNowBtn_Click"/>
+                                                        <Button x:Name="AdhanTestNowBtn" Content="Test Adhan" Style="{StaticResource PillButton}" Height="24" Padding="10,0" Margin="0,0,6,0" Click="AdhanTestNowBtn_Click"/>
+                                                        <Button x:Name="FajrTestNowBtn" Content="Test Fajr" Style="{StaticResource PillButton}" Height="24" Padding="10,0" Click="FajrTestNowBtn_Click"/>
+                                                    </StackPanel>
+                                                </StackPanel>
                                             </StackPanel>
                                         </Border>
                                     </StackPanel>
@@ -1010,6 +1068,119 @@
                                 <ScrollViewer x:Name="LyricsScrollViewer" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                                     <StackPanel x:Name="LyricsLinesPanel"/>
                                 </ScrollViewer>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- TAB 6: AZKAR & QURAN DECK -->
+                    <Grid x:Name="TabAzkarDeck" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="28"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="22" Height="22" CornerRadius="11" Background="#1F10B981" Margin="0,0,8,0">
+                                    <Path Data="{StaticResource IconCrescent}" Fill="#10B981" Width="12" Height="12" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock x:Name="AzkarDeckTitle" Text="Azkar &amp; Quran" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <Border Background="#1F10B981" BorderBrush="#4D10B981" BorderThickness="1" CornerRadius="8" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TasbeehTotalText" Text="0 Tasbeeh" Foreground="#10B981" FontSize="10" FontWeight="Bold"/>
+                                </Border>
+                            </StackPanel>
+                            <Button Style="{StaticResource CircleIconButton}" HorizontalAlignment="Right" Click="BackToHomeBtn_Click">
+                                <Path Data="{StaticResource IconClose}" Fill="{DynamicResource ThemeIconBrush}" Width="11" Height="11" Stretch="Uniform"/>
+                            </Button>
+                        </DockPanel>
+
+                        <!-- Quran Ayah Card -->
+                        <Border Grid.Row="1" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,7" Margin="0,4,0,5">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                        <TextBlock x:Name="QuranSurahLabel" Text="سُورَةُ الرَّعْدِ · آية 28" Foreground="#10B981" FontSize="10.5" FontWeight="Bold" FlowDirection="RightToLeft"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="QuranAyahText" Text="أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="44" TextTrimming="CharacterEllipsis" FlowDirection="RightToLeft"/>
+                                </StackPanel>
+                                <Button x:Name="NextAyahBtn" Grid.Column="1" Style="{StaticResource PillButton}" Height="28" Padding="10,0" VerticalAlignment="Center" Click="NextAyahBtn_Click" ToolTip="Fetch random Ayah from AlQuran.Cloud">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource IconRefresh}" Fill="{DynamicResource ThemeIconBrush}" Width="11" Height="11" Stretch="Uniform" Margin="0,0,5,0"/>
+                                        <TextBlock x:Name="NextAyahBtnLabel" Text="New Ayah" FontSize="10.5" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <!-- Prayer Times Strip (12-hour format) -->
+                        <UniformGrid Grid.Row="2" Columns="5" Rows="1" Margin="0,0,0,5">
+                            <Border x:Name="PrayerFajrBorder" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4,4" Margin="0,0,4,0">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock x:Name="PrayerFajrName" Text="الفجر" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="9.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="PrayerFajrTime" Text="--:--" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="10.5" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="PrayerDhuhrBorder" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4,4" Margin="0,0,4,0">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock x:Name="PrayerDhuhrName" Text="الظهر" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="9.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="PrayerDhuhrTime" Text="--:--" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="10.5" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="PrayerAsrBorder" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4,4" Margin="0,0,4,0">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock x:Name="PrayerAsrName" Text="العصر" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="9.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="PrayerAsrTime" Text="--:--" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="10.5" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="PrayerMaghribBorder" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4,4" Margin="0,0,4,0">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock x:Name="PrayerMaghribName" Text="المغرب" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="9.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="PrayerMaghribTime" Text="--:--" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="10.5" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="PrayerIshaBorder" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4,4" Margin="0">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock x:Name="PrayerIshaName" Text="العشاء" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="9.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="PrayerIshaTime" Text="--:--" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="10.5" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <!-- Interactive Azkar & Tasbeeh Card -->
+                        <Border Grid.Row="3" Background="{DynamicResource ThemeCardBrush}" BorderBrush="{DynamicResource ThemeCardBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,8">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <Button x:Name="ZekrCatAllBtn" Tag="All" Content="الكل" Style="{StaticResource AccentButton}" Height="23" Padding="10,0" Margin="0,0,5,0" Click="ZekrCategoryBtn_Click"/>
+                                    <Button x:Name="ZekrCatMorningBtn" Tag="الصباح" Content="الصباح" Style="{StaticResource PillButton}" Height="23" Padding="10,0" Margin="0,0,5,0" Click="ZekrCategoryBtn_Click"/>
+                                    <Button x:Name="ZekrCatEveningBtn" Tag="المساء" Content="المساء" Style="{StaticResource PillButton}" Height="23" Padding="10,0" Margin="0,0,5,0" Click="ZekrCategoryBtn_Click"/>
+                                    <Button x:Name="ZekrCatTasbeehBtn" Tag="تسابيح" Content="تسابيح" Style="{StaticResource PillButton}" Height="23" Padding="10,0" Click="ZekrCategoryBtn_Click"/>
+                                </StackPanel>
+
+                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,2,0,6">
+                                    <StackPanel>
+                                        <TextBlock x:Name="ZekrTextBlock" Text="سُبْحَانَ اللَّهِ وَبِحَمْدِهِ" Foreground="{DynamicResource ThemeTextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" FlowDirection="RightToLeft" LineHeight="21"/>
+                                        <TextBlock x:Name="ZekrDescText" Text="" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" TextWrapping="Wrap" FlowDirection="RightToLeft" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </ScrollViewer>
+
+                                <DockPanel Grid.Row="2">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="‹" Style="{StaticResource PillButton}" Width="28" Height="28" Padding="0" Margin="0,0,5,0" Click="PrevZekrBtn_Click"/>
+                                        <Button Content="›" Style="{StaticResource PillButton}" Width="28" Height="28" Padding="0" Click="NextZekrBtn_Click"/>
+                                        <TextBlock x:Name="ZekrIndexText" Text="1 / 1" Foreground="{DynamicResource ThemeTextMutedBrush}" FontSize="10.5" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                    </StackPanel>
+                                    <Button x:Name="ZekrCountBtn" Content="0 / 3" Style="{StaticResource AccentButton}" Height="28" Padding="16,0" HorizontalAlignment="Right" Click="ZekrCountBtn_Click"/>
+                                </DockPanel>
                             </Grid>
                         </Border>
                     </Grid>

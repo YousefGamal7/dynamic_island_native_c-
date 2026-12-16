@@ -15,6 +15,29 @@ public sealed class WlanApiInterop : IDisposable
         catch { }
     }
 
+    public bool HasWifiInterface()
+    {
+        if (_handle == IntPtr.Zero)
+        {
+            try { WlanOpenHandle(2, IntPtr.Zero, out _, out _handle); }
+            catch { return false; }
+        }
+        if (_handle == IntPtr.Zero) return false;
+
+        IntPtr listPtr = IntPtr.Zero;
+        try
+        {
+            if (WlanEnumInterfaces(_handle, IntPtr.Zero, out listPtr) != 0 || listPtr == IntPtr.Zero)
+                return false;
+            return Marshal.ReadInt32(listPtr) > 0;
+        }
+        catch { return false; }
+        finally
+        {
+            if (listPtr != IntPtr.Zero) WlanFreeMemory(listPtr);
+        }
+    }
+
     public (bool IsConnected, string Ssid, int SignalQuality) GetCurrentStatus()
     {
         if (_handle == IntPtr.Zero)

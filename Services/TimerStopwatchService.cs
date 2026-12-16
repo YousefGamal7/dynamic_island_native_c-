@@ -83,12 +83,26 @@ public sealed class TimerStopwatchService : IDisposable
     {
         int secs = minutes == 1 ? Timer.SecondsRemaining + 60 : minutes * 60;
         int total = minutes == 1 ? Timer.TotalSeconds + 60 : secs;
+        TimerSetSeconds(secs, total);
+    }
+
+    public void TimerAddSeconds(int deltaSeconds)
+    {
+        int secs = Math.Max(30, Timer.SecondsRemaining + deltaSeconds);
+        int total = Math.Max(secs, Timer.TotalSeconds + deltaSeconds);
+        TimerSetSeconds(secs, total);
+    }
+
+    public void TimerSetSeconds(int seconds, int? totalOverride = null)
+    {
+        int secs = Math.Max(30, seconds);
+        int total = Math.Max(secs, totalOverride ?? secs);
         Timer = Timer with
         {
             SecondsRemaining = secs,
             TotalSeconds = total,
             EndsAt = CalcEndsAt(secs),
-            Progress = Math.Clamp(secs / 7200.0, 0, 1)
+            Progress = total > 0 ? Math.Clamp(secs / (double)total, 0, 1) : 0
         };
         StateChanged?.Invoke();
     }
